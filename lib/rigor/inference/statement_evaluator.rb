@@ -98,33 +98,12 @@ require_relative "../effects/object_effects"
 
 module Rigor
   module Inference
-    # Statement-level evaluator that complements `Rigor::Inference::ExpressionTyper` by threading an immutable
-    # {Rigor::Scope} through control-flow constructs. The output is the pair `[Rigor::Type, Rigor::Scope]`: the type
-    # that the evaluated node produces, and the scope that callers should observe AFTER the node has run.
+    # Statement-level evaluator threading an immutable {Rigor::Scope} through control-flow constructs.
+    # Answers `[Rigor::Type, Rigor::Scope]`: the node's value type and the scope callers observe after it runs.
+    # Unknown nodes defer to `Rigor::Scope#type_of` and keep the scope unchanged (fail-soft: never raise).
+    # Stateful (`@scope`, `@tracer`) but never mutates the receiver scope; branches run on forked instances.
     #
-    # Slice 3 phase 2 ships the evaluator surface and the scope-threading rules for the canonical statement-y nodes:
-    #
-    # - sequential evaluation across `Prism::StatementsNode`/`ProgramNode`,
-    # - local-variable assignment (`Prism::LocalVariableWriteNode`) binding
-    #   the rvalue's type into the post-scope,
-    # - branching constructs (`IfNode`, `UnlessNode`, `CaseNode`,
-    #   `CaseMatchNode`, `BeginNode`/`RescueNode`/`EnsureNode`,
-    #   `WhileNode`/`UntilNode`, `AndNode`/`OrNode`) that evaluate each
-    #   branch under a forked scope and merge the results with
-    #   nil-injection on half-bound names,
-    # - pass-through helpers for `ParenthesesNode`, `ElseNode`,
-    #   `WhenNode`/`InNode`, and `RescueNode`.
-    #
-    # Anything outside the catalogue defers to `Rigor::Scope#type_of` and returns the receiver scope unchanged. This
-    # matches the Slice 1 fail-soft policy: an unrecognised statement-level node MUST NOT raise and MUST keep the scope
-    # intact.
-    #
-    # The class is stateful (`@scope`, `@tracer`) but every public call returns fresh values; the receiver scope MUST
-    # never be mutated. Recursive evaluation always allocates a new instance with the forked scope so different branches
-    # stay isolated.
-    #
-    # See docs/internal-spec/inference-engine.md for the public contract and docs/adr/4-type-inference-engine.md for the
-    # slice rationale.
+    # See docs/internal-spec/inference-engine.md for the binding contract.
     # rubocop:disable-next Metrics/ClassLength
     class StatementEvaluator
       # Hash-based dispatch keeps `evaluate` linear and lets future slices add control-flow node kinds without growing a
@@ -347,57 +326,24 @@ module Rigor
       EMPTY_NESTING = [].freeze
       private_constant :EMPTY_NESTING
 
-      # @param on_enter — optional `(node, scope) ->` callable
-      #   invoked once at the start of every {#evaluate} call (the node
-      #   itself, *before* its handler runs). Threaded through every
-      #   recursive `sub_eval` so the tooling that builds a per-node
-      #   scope index (`Rigor::Inference::ScopeIndexer`) can record the
-      #   entry scope for every Prism node the evaluator visits without
-      #   the StatementEvaluator carrying any additional state itself.
-      # @param class_context — lexical class scope used
-      #   by {#eval_def} to look up the method's RBS signature. Each
-      #   `ClassNode`/`ModuleNode` entry pushes a frame; `SingletonClassNode`
-      #   over `self` flips the innermost frame to singleton mode.
-      # @param converged_loop_recording — when true (and an
-      #   `on_enter` recorder is installed), {#eval_loop} re-evaluates a
-      #   fixpoint-tracked loop body ONE extra time from the CONVERGED
-      #   bindings so the last-visit-wins per-node scope index reflects
-      #   the post-writeback state instead of the cap-N intermediate
-      #   assumption (`result *= i` annotating `1 | 2` rather than
-      #   `Integer`). Display-path only — `rigor check` leaves it off,
-      #   keeping its diagnostics and wall-clock unchanged.
-      # @param next_scope_sink — the Array of `[NextNode, Scope]` pairs
-      #   the innermost enclosing block invocation or loop body collects
-      #   its `next` exits into ({#evaluate_invocation},
-      #   {#loop_iteration}), or nil. The scope twin of the thread-local
-      #   `next` VALUE sink, threaded through `sub_eval` instead so an
-      #   evaluation `ExpressionTyper` starts elsewhere — the block-return
-      #   pass, a recursive method's inference — can never feed it a
-      #   `next` from another context. A `->` body's `next` still lands
-      #   here; the consumer filters by node identity.
-      # @param operand_scope — the scope a call's receiver and arguments
-      #   were typed under, when {#eval_call} runs the rest of that call
-      #   from the scope its operands left ({#invoke_call}); nil otherwise,
-      #   where it is the receiver scope itself ({#operand_scope}).
-      # @param in_operand — true for an evaluator {#thread_operand} opened, and every evaluator it opens: the
-      #   calls it runs are inside another expression's operand, which {#invoke_call} leaves the resets of a
-      #   statement-position call out of; the statement that holds the operand answers for its match globals.
-      # @param operand_recorder — the per-node scope index's recorder, for an evaluator {#thread_operand} opened
-      #   (whose own `on_enter` is nil) and every evaluator it opens but an unrecorded pass ({UNRECORDED}), so an
-      #   {OperandWalk} rooted inside an operand still records its later operands ({#walk_recorder}).
-      # @param operand_types — the later operands' own values ({OperandWalk#types}) for the evaluator that runs a
-      #   call from the scope its operands left, read by {#type_operand}.
-      # @param opaque_class — true while the walk is inside the body of a class nothing names (issue #1518:
-      #   a declined `class self::X`, a parse-error header), where `class_context` is empty without the code
-      #   being at the top level. A `def` (or `class << self`) there runs under an untyped `self` instead of
-      #   the top level's nil one, so its implicit-self calls answer `Dynamic` and no top-level rule fires.
-      # @param widen_clauses — issue #1231: when true (and a recorder is installed), a rescue or `ensure` clause
-      #   records its per-node entry scopes with the bindings its edge withholds. The check path sets it; every
-      #   other reader of the index (parameter inference, sig-gen, the scanners) keeps the clause's plain entry.
-      # @param store_sites — issue #3337: an enclosing loop's table of its body's content-mutation sites
-      #   ({LoopStoreSites::Pass}), or nil. {#evaluate} writes the scope it reaches such a site with.
-      # @param skipped_defs — the `DefNode`s {#eval_def} does not enter, by identity, or nil to enter every one
-      #   ({ScopeIndexer.index}'s `skipped_defs:`).
+      # @param on_enter — per-node entry recorder for `ScopeIndexer`; threaded through `sub_eval`
+      #   so the evaluator itself stays stateless.
+      # @param class_context — lexical class frames {#eval_def} uses for the RBS lookup.
+      # @param converged_loop_recording — display-only re-evaluation from converged bindings so the scope
+      #   index shows the post-writeback state; `rigor check` leaves it off.
+      # @param next_scope_sink — `[NextNode, Scope]` pairs the enclosing block or loop collects, or nil;
+      #   the consumer filters by node identity.
+      # @param operand_scope — scope the call's operands left, or nil for the receiver scope itself.
+      # @param in_operand — inside another expression's operand; statement-position resets stay out of it.
+      # @param operand_recorder — recorder for `thread_operand`-opened evaluators so a nested `OperandWalk`
+      #   still records its later operands.
+      # @param operand_types — later operands' own values for the evaluator running from the operand scope.
+      # @param opaque_class — inside an unnamed class body (issue #1518); a `def` there runs under untyped
+      #   `self`, so implicit-self calls answer `Dynamic` and no top-level rule fires.
+      # @param widen_clauses — issue #1231: a rescue or `ensure` clause records entry scopes with the
+      #   bindings its edge withholds; other index readers keep the plain entry.
+      # @param store_sites — issue #3337: the enclosing loop's content-mutation table, or nil.
+      # @param skipped_defs — `DefNode`s {#eval_def} does not enter, by identity.
       def initialize(scope:, tracer: nil, on_enter: nil, class_context: [].freeze, # rubocop:disable Metrics/ParameterLists
                      lexical_nesting: EMPTY_NESTING, converged_loop_recording: false, next_scope_sink: nil,
                      operand_scope: nil, in_operand: false, operand_recorder: nil, operand_types: nil,

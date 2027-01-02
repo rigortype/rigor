@@ -144,47 +144,21 @@ module Rigor
       @discovery.published_constant_cvars[class_name] || EMPTY_PUBLISHED_CONSTANT_IVARS
     end
 
-    # Issue #644 — true when the constant reference `name` (as written: `MODE` or `AppConfig::MODE`) is
-    # published by the cross-file value-constant table and is NOT assigned by the file being analysed: a
-    # value this file's author cannot see the declaration of. {Analysis::CheckRules::PublishedConstantGuard}
-    # is the only caller — a rule MUST ask through the guard rather than re-derive the question here, exactly
-    # as ADR-58's mark is asked through `DeclarationSourcedGuard`.
+    # Issue #644 — true when `name` is published by the cross-file value-constant table and not
+    # assigned by this file. {Analysis::CheckRules::PublishedConstantGuard} is the only caller; ask
+    # through the guard, as ADR-58's mark is asked through `DeclarationSourcedGuard`.
     #
-    # The two halves match at deliberately different granularities, because the two errors are not
-    # symmetric. The PUBLISHED half matches on the last segment and so over-answers (a reader of a nested
-    # `MyApp::MODE` answers true for a top-level `MODE`) — over-answering only ever WITHHOLDS a firing, the
-    # safe direction, and it is the grammar the ADR-46 negative keys already use. The LOCAL half is an
-    # exemption, so over-answering there would UN-withhold: matching it on the last segment too would let an
-    # unrelated `Local::MODE` in this file make a read of `AppConfig::MODE` fire.
-    #
-    # Issue #3437 — the exemption therefore matches the names the reference can RESOLVE to where it is written,
-    # not the spelling, not the last segment and not a suffix. A reference spelled `R` names `<entry>::R` for
-    # an entry of {#constant_lookup_namespaces} (this scope's `Module.nesting`, then the enclosing class's
-    # project ancestors), or the top-level `R`, and a local assignment exempts it only when it IS one of those
-    # names. Inside `module AppConfig`, `Nested::X` is the file's own `AppConfig::Nested::X` and `OWNED` inside
-    # `module Owner` is `Owner::OWNED`, so both stay exempt; a top-level `MODE` in a file that assigns
-    # `M::MODE` is not, because no rung of its lookup reaches `M`. A reference written with a leading `::`
-    # (`rooted:`) names the top level alone, as it does for the typing ladder.
-    #
-    # Every such name ends with `::` plus the spelling, so the relation is a subset of the suffix relation this
-    # replaced (it stays below as the pre-filter): the change can only withhold. It joins already-qualified
-    # names and resolves nothing, and is deliberately not a second lexical ladder: the engine's ladder
-    # (`Reflection.resolve_constant_type`) answers with a TYPE and not with the candidate that won, and
-    # reimplementing the walk here is the very thing that made the receiver resolution wrong once already.
-    # Not asking which candidate WINS leaves one over-answer: a file that assigns the top-level `MODE` and reads
-    # `MODE` inside `module M`, where another file assigns `M::MODE`, is exempt although the read is the other
-    # file's constant.
-    #
-    # Issue #667 — a third answer sits beside those two. `MODE2 = AppConfig::MODE` is assigned by this file,
-    # so the exemption above releases it, yet its value is still one the author never saw: the alias only
-    # renames the foreign declaration. `published_constant_alias_names` holds the last segments of exactly
-    # those aliases, and matching on the last segment over-answers in the WITHHOLDING direction, which is the
-    # safe one.
-    #
-    # Issue #3199 — the answer turns on another file's publication of the last segment, so the question records
-    # the ADR-46 `constant:<segment>` name edge itself, whatever it answers. The guard asks it about spellings no
-    # typing step reads (a `defined?(B::X)` probe, a callee body the one hop scans), and an edge left to the read
-    # would let an `--incremental` run keep a verdict the moved publication no longer earns.
+    # The halves match at different granularities because only withholding is safe: the PUBLISHED half
+    # matches the last segment (ADR-46 grammar) and over-answering only withholds, while the LOCAL
+    # exemption must not over-answer or it would un-withhold.
+    # Issue #3437 — the exemption matches the names the reference can resolve to where written
+    # ({#constant_lookup_namespaces} plus the top level; `rooted:` names the top level alone), a subset
+    # of the suffix pre-filter below, so the change can only withhold. It names candidates without
+    # resolving, leaving one over-answer where the winning candidate is the other file's constant.
+    # Issue #667 — a same-file alias of a foreign constant still counts, matched on the last segment in
+    # the withholding direction.
+    # Issue #3199 — records the ADR-46 `constant:<segment>` edge itself, whatever it answers, so an
+    # `--incremental` run cannot keep a verdict a moved publication no longer earns.
     def published_constant?(name, rooted: false)
       Analysis::DependencyRecorder.read_last_segment(:constant, name) if Analysis::DependencyRecorder.active?
       names = @discovery.published_constant_names

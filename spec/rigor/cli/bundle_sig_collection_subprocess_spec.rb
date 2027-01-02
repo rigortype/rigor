@@ -2,6 +2,7 @@
 
 require "spec_helper"
 require "open3"
+require "rbconfig"
 require "tmpdir"
 require "fileutils"
 
@@ -42,7 +43,7 @@ RSpec.describe "bundle sig/ beside its rbs collection copy (subprocess)" do
   def check_run(libraries, *flags)
     File.write(File.join(dir, ".rigor.yml"),
                "severity_profile: balanced\nlibraries: #{libraries}\nbundler:\n  bundle_path: bundle\n")
-    out, err, = Open3.capture3("bundle", "exec", "ruby", exe, "check", "--no-ci-detect", "--no-stats",
+    out, err, = Open3.capture3(RbConfig.ruby, exe, "check", "--no-ci-detect", "--no-stats",
                                "--no-baseline", *flags, "lib", chdir: dir, stdin_data: "")
     "#{out}#{err}".gsub(/^rigor: --incremental[^\n]*\n/, "")
   end
@@ -190,7 +191,7 @@ RSpec.describe "bundle sig/ beside its rbs collection copy (subprocess)" do
                  "at_exit { File.write(#{marker.inspect}, $LOADED_FEATURES.grep(%r{/rigor/inference/}).size.to_s) }\n")
       File.write(File.join(dir, ".rigor.yml"),
                  "severity_profile: balanced\nlibraries: []\nbundler:\n  bundle_path: bundle\n")
-      Open3.capture3("bundle", "exec", "ruby", "-r", File.join(dir, "probe.rb"), exe, "check", "--no-ci-detect",
+      Open3.capture3(RbConfig.ruby, "-r", File.join(dir, "probe.rb"), exe, "check", "--no-ci-detect",
                      "--no-stats", "--no-baseline", "lib", chdir: dir, stdin_data: "")
       File.read(marker).to_i.positive?
     end
@@ -241,7 +242,7 @@ RSpec.describe "bundle sig/ beside its rbs collection copy (subprocess)" do
     # served warm rather than disabled into a cold analysis every time.
     it "keeps the --incremental snapshot warm while the file stays unreadable" do
       check_run("[]", "--incremental")
-      out, err, = Open3.capture3("bundle", "exec", "ruby", exe, "check", "--no-ci-detect", "--no-stats",
+      out, err, = Open3.capture3(RbConfig.ruby, exe, "check", "--no-ci-detect", "--no-stats",
                                  "--no-baseline", "--incremental", "lib", chdir: dir, stdin_data: "")
       expect("#{out}#{err}").to include("--incremental warm")
     end

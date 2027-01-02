@@ -19,19 +19,15 @@ require_relative "fork_slices"
 module Rigor
   module Analysis
     class Runner
-      # Owns the per-file analysis dispatch: the sequential coordinator path (default) and both worker-pool
-      # backends — the ADR-15 Phase 4b Ractor pool and the ADR-15 Amendment fork pool, plus the
-      # pool-degraded fallback. Builds the coordinator-side Environment, snapshots the end-of-pass RBS
-      # tables into the shared {RunSnapshots}, and merges per-worker reporter drains back into the runner's
-      # reporter accumulators.
+      # Owns per-file analysis dispatch: the sequential path (default), both worker-pool
+      # backends (ADR-15 Phase 4b Ractor pool, ADR-15 Amendment fork pool), and the
+      # pool-degraded fallback.
       #
       # Sequential-equivalence contract (docs/internal-spec/worker-session.md): the pool path MUST produce
-      # the same diagnostics, in the same order, as the sequential path. The coordinator re-orders worker
-      # results by original path order and replays per-worker reporter entries through the dedupe-on-record
-      # APIs so reporter state matches a single-session run.
+      # the same diagnostics, in the same order, as the sequential path — worker results are re-ordered
+      # by path and reporter entries replayed through the dedupe-on-record APIs.
       #
-      # Per-run varying prepass state (plugin registry, dependency-source index, synthetic-method /
-      # project-patched indexes) is read through injected reader procs; the actual per-file analysis is
+      # Per-run varying prepass state is read through injected reader procs; per-file analysis is
       # delegated back through an injected `analyze_file` callable so the CheckRules / recorder /
       # plugin-emission machinery stays on the {Runner}.
       class PoolCoordinator # rubocop:disable Metrics/ClassLength
@@ -213,28 +209,20 @@ module Rigor
           raise ArgumentError, "RbsDispatch.without_interface_dispatch supports only a sequential run (workers: 0)"
         end
 
-        # ADR-15 Phase 4b — routes per-file analysis to either the sequential coordinator-side Environment
-        # (default) or a worker pool built around {WorkerSession} (opt-in via `workers:`, which
-        # `RIGOR_RACTOR_WORKERS` / `.rigor.yml` `parallel.workers:` set; the backend is {#pool_backend}'s).
-        #
-        # Sequential mode also snapshots `class_decl_paths` from the local environment after the per-file
-        # loop completes so `RunStats` can attribute the RBS class universe between project-sig and bundled
-        # sources. The env stays a LOCAL variable (not an ivar) so it goes GC-eligible when the method
-        # returns — holding it as long-lived state added memory pressure that surfaced as a Bus Error
-        # during the spec suite under Ruby 4.0 + rbs 4.0.2.
+        # ADR-15 Phase 4b — routes per-file analysis to the sequential coordinator-side Environment
+        # (default) or a worker pool built around {WorkerSession} (opt-in via `workers:`; backend is
+        # {#pool_backend}'s). The env stays a LOCAL (not an ivar) so it goes GC-eligible on return —
+        # holding it as long-lived state surfaced as a Bus Error in the suite under Ruby 4.0 + rbs 4.0.2.
         # @param project_files — issue #784 — the WHOLE project's analyzed file set
         #   (`expansion.fetch(:files)`), independent of any `analyze_only` narrowing of `files`; see
         #   {#serve_empty_closure} for what an empty `files` does with it.
         def analyze_files(files, environment: nil, project_files: nil)
           return serve_empty_closure(environment, project_files) if files.empty?
 
-          # Issue #784 / #793 — `files` is what this run ANALYSES; `source_files` is what its environment
-          # is BUILT over, and the two are the same only on a full run. A narrowed run (`analyze_only`: an
-          # incremental closure, a `--verify-incremental` partition) used to build its environment over the
-          # subset, so plugin-synthesized virtual RBS from every excluded file was missing and the run
-          # scanned a different type universe than the full run it is compared against — a scan failure
-          # whose trigger lived in an excluded file's synthesized RBS fired on the full run and vanished on
-          # the subset. Every environment and worker this run builds now takes the whole project.
+          # Issues #784 / #793 — `files` is what this run ANALYSES; `source_files` is what its environment
+          # is BUILT over. A narrowed run built over the subset missed plugin-synthesized virtual RBS from
+          # excluded files and scanned a different type universe than the full run, so every environment
+          # and worker this run builds takes the whole project.
           source_files = project_files || files
           result =
             if pool_mode?
@@ -244,10 +232,9 @@ module Rigor
               environment ||= resolve_sequential_environment(source_files: source_files)
               analyze_files_sequentially(files, environment)
             end
-          # Issues #796 / #794 — a narrowed run's own demand set is a SUBSET of the full run's, so the two
-          # rows below are folded in after it, whichever backend produced the per-file stream. Issue #1929 —
-          # the sequential run's environment re-derives a stale replayed failure; a pool run has none on
-          # this side and resolves one only when a stale failure needs it.
+          # Issues #796 / #794 — a narrowed run's own demand set is a SUBSET of the full run's, so the
+          # restored rows fold in after it on every backend. Issue #1929 — the sequential environment
+          # re-derives a stale replayed failure; a pool run resolves one only when a stale failure needs it.
           redemand_env = lambda do
             environment ||= resolve_sequential_environment(source_files: source_files)
           end
@@ -256,27 +243,19 @@ module Rigor
         end
 
         # Issue #784 — an EMPTY analyze set still owes the run its run-level rows: the per-file cache never
-        # holds them (`IncrementalSession` caches only `Runner#per_file_diagnostics`), so returning here
-        # without recording flips a red project green — and the shipping `--incremental` path reaches this
-        # branch with NO environment in hand on every warm recheck that changed nothing
-        # (`CheckCommand#run_incremental_check` builds its session without one).
+        # holds them, so returning here without recording flips a red project green. The shipping
+        # `--incremental` path reaches this branch with NO environment on every nothing-changed recheck.
         #
         # #788 rounds 6 and 9 — everything the run owes from its environment that no per-file analysis
-        # produces is taken here, the way `analyze_files_sequentially` takes it: the project-signature state
-        # (`synthesized-namespace`, `quarantined-signature`, `inline-rbs-dropped`,
-        # `environment-build-failed`, the conformance results) and the HKT-scan outcome. Leaving
-        # any of them out turned a red project green on its second `--incremental` run. Same ORDER as the
-        # sequential path, because the order is the contract: the conformance scan inside the
-        # signature-state snapshot demands the definition of every `rigor:v1:conforms-to` class — a
-        # user-authored, invocation-independent demand that #696 counts — so the definition-build failures
-        # are read AFTER it and BEFORE the HKT outcome.
+        # produces is taken here as `analyze_files_sequentially` takes it: the project-signature state and
+        # the HKT-scan outcome. Same ORDER as the sequential path, because the order is the contract: the
+        # conformance scan inside the signature-state snapshot demands every `rigor:v1:conforms-to`
+        # definition (#696 counts that demand), so definition-build failures read AFTER it, BEFORE the HKT outcome.
         #
-        # Issue #794 — the environment is resolved LAZILY, by the two snapshots that need one and only when
-        # their own gates say so: a project with no `signature_paths:`, no plugin-deferred signatures and no
-        # source-RBS synthesizer now reaches the end of this branch without building an environment at all,
-        # where #788 built one unconditionally to make the HKT demand. Issue #796 — what this branch cannot
-        # derive is the part of the definition-build set the per-file ANALYSIS demanded, and #696 forbids a
-        # Rigor-owned demand from standing in for it; the previous full run's set is replayed instead.
+        # Issue #794 — the environment resolves LAZILY, only when a snapshot's own gate says so: a project
+        # with no signatures to read builds no environment here. Issue #796 — what this branch cannot
+        # derive is the definition-build set the per-file ANALYSIS demanded (#696 forbids a Rigor-owned
+        # demand standing in for it); the previous full run's set is replayed instead.
         # @param project_files — issue #784 — the WHOLE project's analyzed file set
         #   (`expansion.fetch(:files)`), independent of any `analyze_only` narrowing. Read here to decide
         #   whether anyone could have demanded anything at all: with no files, nobody could have, and an
@@ -284,12 +263,9 @@ module Rigor
         #   `analyze_only`, because a recheck over an EMPTY project narrows to `Set[]`, which is non-nil.
         #
         # Issue #1541 — and, in pool mode, its `prepare` rows. A pooled run's `#prepare` happens inside the
-        # workers and its rows reach the stream through their first payload, so the coordinator-side
-        # pre-pass skips it ({ProjectPrePasses#run}) and {DiagnosticAggregator#pre_file_diagnostics} omits
-        # the cached rows; with no worker dispatched the row appeared nowhere, and a plugin whose `#prepare`
-        # raises turned a red project green on a nothing-changed `--incremental --workers N` recheck. They
-        # are returned as the run's per-file stream head, where the pool path puts them (`.rigor.yml`).
-        # Sequential, whose pre-pass already ran `#prepare`, returns no rows here.
+        # workers, so with no worker dispatched a raising `#prepare` appeared nowhere and a red project
+        # went green on a nothing-changed `--incremental --workers N` recheck. They head the per-file
+        # stream, where the pool path puts them; sequential already ran `#prepare` and returns none here.
         def serve_empty_closure(environment, project_files)
           prepare_rows = pool_mode? ? pooled_prepare_rows : []
           env = environment || @environment_override
@@ -347,12 +323,10 @@ module Rigor
           !Environment::RequiredFeatures.tokens(features, @configuration.libraries).empty?
         end
 
-        # Issues #796 / #794 — fold the previous full run's run-level rows into this narrowed run's
-        # snapshots. The definition-build set is UNIONed ({RunLevelFacts::Merge.union_by_class} dedupes by
-        # class), so a class this run demanded for itself and the replayed set agree; the HKT outcome is a
-        # single tuple whoever demanded it, so first-wins keeps this run's own answer when it has one. Returns
-        # true when a replay was available, which is what tells {#serve_empty_closure} it owes no HKT demand
-        # of its own — and so no environment.
+        # Issues #796 / #794 — fold the previous full run's run-level rows into this narrowed run. The
+        # definition-build set is UNIONed ({RunLevelFacts::Merge.union_by_class}); the HKT outcome is
+        # first-wins, keeping this run's own answer when it has one. True when a replay was available —
+        # which tells {#serve_empty_closure} it owes no HKT demand of its own, and so no environment.
         #
         # @param closure — the files this run analyses; see {#stale_replayed_failure?}.
         # @param redemand_env — resolves the environment {#redemand_stale_failures} re-derives a stale
@@ -373,13 +347,10 @@ module Rigor
           true
         end
 
-        # Issue #1929 — a stale replayed failure is RE-DERIVED, not dropped. Dropping it was right for the
-        # class whose collision the edit removed, and wrong for every class the edit left failing: the file
-        # that demanded such a class usually sits outside the recheck's closure (the edited file only
-        # contributes a conflicting buffer, such as a missing superclass every subclass inherits), so
-        # nothing in the recheck asks for it again, and the row lost classes a cold run reports. The class
-        # is asked for again in this run's environment ({Environment::RbsLoader#redemand_definition}), so
-        # it is reported exactly when it still fails, with the tuple the current signatures give it.
+        # Issue #1929 — a stale replayed failure is RE-DERIVED, not dropped: the demanding file usually sits
+        # outside the recheck's closure, so nothing re-derives it and dropping lost classes a cold run
+        # reports. Re-asked via {Environment::RbsLoader#redemand_definition}, it reports exactly when it
+        # still fails, with the current signatures' tuple.
         #
         # A class this run's own analysis already reported is skipped; its tuple is current. The residue:
         # a class whose only demand was in an edited file that no longer makes it, and which still fails,
@@ -398,20 +369,12 @@ module Rigor
           @snapshots.absorb(definition_build_failures: pending.filter_map { |name| loader.redemand_definition(name) })
         end
 
-        # A replayed definition-build failure the snapshot's own fingerprint cannot vouch for. The
-        # fingerprint digests the three signature sources it can read WITHOUT an environment — `sig:`,
-        # `Gemfile.lock` / `rbs_collection.lock.yaml`, and the configuration — but NOT the virtual RBS a
-        # source-RBS synthesizer derives from `.rb` files (under ADR-93's auto-wired `rigor-rbs-inline`,
-        # every `#:` annotation). So a duplicate declaration can be REMOVED from a `.rb` file without moving
-        # the fingerprint, and the replayed row would outlive its own cause: the edited file enters the
-        # closure, its analysis demands nothing that would re-derive the row, and the run reports a
-        # collision between files that no longer collide.
-        #
-        # Such a failure is not replayed as it stands; {#redemand_stale_failures} re-derives it instead
-        # (#1929), so the row asserts no collision the current signatures do not have. A failure whose
-        # buffers name no file this run touches still replays. A buffer whose file no longer exists is stale
-        # too: deleting an inline source a tuple names would otherwise replay the deleted declaration's
-        # failure, where a full run reports what the remaining signatures give.
+        # A replayed definition-build failure the snapshot's own fingerprint cannot vouch for: it digests
+        # `sig:`, the lockfiles, and the configuration, but NOT synthesizer-derived virtual RBS (ADR-93 —
+        # every `#:` annotation). Removing a duplicate declaration from a `.rb` file moves no fingerprint,
+        # so the replayed row would outlive its cause; {#redemand_stale_failures} re-derives it instead
+        # (#1929). A failure whose buffers name no touched file still replays; a buffer whose file no
+        # longer exists is stale too.
         #
         # Issue #4148 — a recursive definition is always stale. It names no source, and the files of its chain
         # would not do either, since the chain and its note omit classes and modules that mix one another in.
@@ -491,12 +454,10 @@ module Rigor
           @environment_override
         end
 
-        # ADR-15 Amendment (2026-05-20) — worker-pool backend selector. `fork` is the active backend:
-        # separate processes sidestep both the Ruby Bug #22075 use-after-free and the worker-side
-        # `Ractor::IsolationError` that make the Ractor pool unusable (see the ADR-15 Amendment +
-        # docs/notes/20260520-ractor-pool-cruby-uaf.md). The Ractor pool is preserved but off the default
-        # path — `RIGOR_POOL_BACKEND=ractor` opts back in so it stays testable. Platforms without `fork`
-        # (Windows) fall back to sequential.
+        # ADR-15 Amendment — worker-pool backend selector. `fork` is the active backend: separate processes
+        # sidestep the Ruby Bug #22075 use-after-free and the worker-side `Ractor::IsolationError` behind the
+        # Ractor pool (see the ADR-15 Amendment + docs/notes/20260520-ractor-pool-cruby-uaf.md). The Ractor
+        # pool stays testable via `RIGOR_POOL_BACKEND=ractor`; platforms without `fork` fall back to sequential.
         def pool_backend
           return :ractor if ENV["RIGOR_POOL_BACKEND"] == "ractor"
           return :fork if Process.respond_to?(:fork)
@@ -505,16 +466,10 @@ module Rigor
         end
 
         # Routes pool-mode analysis to the selected backend. A `record_dependencies` (ADR-46 `--incremental`)
-        # run is pinned to the fork backend when `fork` is available: only the fork path marshals the
-        # per-worker dependency records back, and the Ractor path additionally lacks the cross-file
-        # `project_scope_seed` its worker would need to record complete edges. Without `fork` (Windows) a
-        # recording run degrades to sequential, which records correctly through `@analyze_file`.
-        #
-        # An effects run (ADR-103 WD13) is pinned the same way: the Ractor `:done` {WorkerPayload} has an
-        # `effects` slot, but the Ractor worker never collects into it (its session is built without the
-        # recording inputs, and the backend is off-default, #414), so only the fork backend fills it. Without
-        # `fork` it degrades the same way. The degrade is sound rather than merely safe:
-        # the sequential fallback still collects, so the effect graph is complete either way.
+        # or effects run (ADR-103 WD13) is pinned to fork when available: only the fork path marshals the
+        # records back (the Ractor worker never fills the `effects` slot, #414, and lacks the cross-file
+        # `project_scope_seed`). Without `fork` a recording run degrades to sequential, which still collects
+        # — so the graph is complete either way.
         # @param source_files — the file list every worker's / the fallback's environment is
         #   built over — the whole project (issue #793), defaulting to `files` for direct callers.
         def dispatch_pool(files, source_files: files)
@@ -586,31 +541,16 @@ module Rigor
           )
         end
 
-        # ADR-15 Phase 4b — Ractor pool around {WorkerSession}. Spawns `@workers` Ractors; each takes the
-        # shareable payload (configuration, cache root, plugin blueprints, explain flag) and
-        # builds its OWN WorkerSession internally. Files are distributed round-robin across the pool; each
-        # worker writes back to the main Ractor's mailbox via `Ractor.main.send` with one of three message
-        # kinds:
+        # ADR-15 Phase 4b — Ractor pool around {WorkerSession}. Spawns `@workers` Ractors, each building its
+        # OWN WorkerSession; files distribute round-robin and workers push back via `Ractor.main.send`:
         #
-        # - `[:prepare, diagnostics, refusals]` — once at startup, the session's `prepare_diagnostics` snapshot.
-        #   The coordinator keeps the FIRST worker's snapshot only (plugin `#prepare` is deterministic per
-        #   plugin, so each worker produces the same diagnostic set; surfacing them once avoids N×
-        #   duplication).
+        # - `[:prepare, diagnostics, refusals]` — once at startup; the coordinator keeps the FIRST worker's
+        #   only (`#prepare` is deterministic per plugin, so surfacing one avoids N× duplication).
         # - `[:file, path, diagnostics, refusals]` — one per analysed file.
-        # - `[:done, payload]` — once at exit, the worker's {WorkerPayload} (its reporter snapshots, drained
-        #   run-level facts and disclosures) for end-of-pool merge.
+        # - `[:done, payload]` — once at exit, the worker's {WorkerPayload} for end-of-pool merge.
         #
-        # The Ruby 4.0+ Ractor model uses a single per-Ractor mailbox (no `Ractor.yield`); workers push
-        # back via `Ractor.main.send`. The coordinator drains its mailbox via `Ractor.receive` until every
-        # worker has terminated (see the monitor loop below).
-        #
-        # Diagnostic order: original path order. Workers may complete files out of order; the coordinator
-        # re-orders via the `results_by_path` Hash before flattening.
-        #
-        # Reporter merge: per-worker `RbsExtended::Reporter` and `BoundaryCrossReporter` entries are
-        # replayed into the runner-side accumulators via their `record_*` APIs, which dedupe on the same
-        # keys as a single-session run would. Net result: reporter state is identical to the sequential
-        # path.
+        # Diagnostic order is the original path order (`results_by_path` re-orders); reporter entries replay
+        # through the `record_*` APIs, so reporter state matches the sequential path.
         #
         # **This backend cannot analyse a file under rbs 4.x, and the blocker is upstream** (#414).
         # `RBS::Namespace.[]` interns every namespace through a process-wide flyweight cache held in
@@ -652,24 +592,12 @@ module Rigor
                      source_files: source_files
             )
           end
-          # Issue #798 — the SAME gap the fork pool had: this coordinator never analyses a file itself, so
-          # without an explicit read the project-signature state (`synthesized-namespace`,
-          # `quarantined-signature`, `inline-rbs-dropped`, `environment-build-failed`, the conformance
-          # results) has no producer.
-          # Unlike the fork pool's copy-on-write children, a Ractor worker builds its OWN Environment
-          # inside its own isolated Ractor, so nothing here inherits what the coordinator's environment
-          # finds. `#prewarm_rbs_cache_for_pool` already builds and fully loads exactly this
-          # coordinator-side environment (to warm the cache before any worker spawns); it now hands it
-          # back so its RBS state can be read the same way the fork pool reads its pre-fork session
-          # environment. That read is only as good as the environment's virtual RBS, which is why the
-          # prewarm is built the way the workers build theirs (see {#prewarm_rbs_cache_for_pool}). The
-          # conformance scan inside the signature-state snapshot
-          # demands the definition of every `rigor:v1:conforms-to` class — a demand no Ractor worker
-          # shares memory with — so a resulting definition-build failure is recorded explicitly right
-          # after, exactly as the empty-closure branch reads its own environment's demand (#788). No
-          # matching explicit call for the HKT-scan outcome: every worker already demands it from its OWN
-          # environment in `#drain_reporters`, and the scan has one outcome whoever demands it, so a
-          # worker's report already says what the coordinator's own demand would.
+          # Issue #798 — this coordinator never analyses a file itself, so the project-signature state has
+          # no producer without an explicit read. `#prewarm_rbs_cache_for_pool` already builds and fully
+          # loads this coordinator-side environment, so its RBS state reads the way the fork pool reads its
+          # pre-fork session environment. The definition-build failure the conformance scan's demand
+          # produces records explicitly after (#788); no matching call for the HKT outcome, which every
+          # worker already demands from its own environment and which has one outcome whoever demands it.
           # #1064 — the lockfile is resolved HERE, once, and travels to every worker as frozen data the way
           # `source_files` does: Bundler's parser reads RubyGems module state a non-main Ractor may not touch,
           # so a worker resolving its own raised `Ractor::IsolationError`, printed a "malformed Gemfile.lock"
@@ -789,26 +717,17 @@ module Rigor
           degraded.empty? ? diagnostics : diagnostics.unshift(pool_degraded_diagnostic(degraded.size, "ractor"))
         end
 
-        # The Ractor backend's degrade: the files of a worker that died are re-analysed on a LOCAL
-        # environment built over the whole project. That worker never sent `:done`, so nothing drains its
-        # reporters — and the local environment has no session to drain either — so the run-level state
-        # this analysis produced is taken here, exactly as the sequential fallback takes it: the
-        # definition-build failures the re-analysis demanded (#696) and the HKT-scan outcome, demanded
-        # once more by the run itself (#784 — a rescued scan failure otherwise vanished with the worker).
-        # The fork backend needs none of this: it re-analyses on the parent {WorkerSession} and drains it.
+        # The Ractor backend's degrade: a dead worker's files re-analyse on a LOCAL environment over the
+        # whole project. That worker never sent `:done`, so its reporters drain nowhere — the run-level
+        # state takes here, as the sequential fallback takes it: the re-analysis's definition-build failures
+        # (#696) and the HKT-scan outcome, demanded once more by the run (#784). The fork backend needs
+        # none of this: it re-analyses on the parent {WorkerSession} and drains it.
         #
-        # Issue #1051, known exception: run-scoped disclosures a plugin registered from `#prepare` are NOT
-        # recovered here — nor, since #1060, a positioned `#emit_once` batch registered there, which rides
-        # the same table. There is no session to drain — this backend builds none on the coordinator — and
-        # `#prepare` does not run on the coordinator-side registry under pool mode (only an empty closure
-        # runs it, on a throwaway registry; see {#serve_empty_closure}), so a prepare-time disclosure lives
-        # only inside the Ractor that died with it. A disclosure registered
-        # from `#diagnostics_for_file` IS recovered, because the re-analysis below runs the coordinator-side
-        # plugin instances that {DiagnosticAggregator#plugin_run_disclosure_diagnostics} reads directly.
-        # Left as is: recovering the rest means running `#prepare` on the coordinator registry, which would
-        # re-publish every cross-plugin fact for a degrade, and this backend is off by default. Since #1055
-        # the path is also rare rather than universal — it used to be taken on every run, because every
-        # worker died in its constructor on a class-ivar memo.
+        # Issue #1051, known exception: `#prepare`-time disclosures are NOT recovered here (no session to
+        # drain, and `#prepare` never runs on the coordinator registry under pool mode), while
+        # `#diagnostics_for_file` disclosures ARE — the re-analysis runs the coordinator-side plugin
+        # instances the aggregator reads directly. Left as is: recovering the rest means re-running
+        # `#prepare` on the coordinator registry, re-publishing every cross-plugin fact for a degrade.
         def reanalyze_degraded_in_process(degraded, results_by_path, source_files:)
           return if degraded.empty?
 
@@ -817,22 +736,13 @@ module Rigor
           @snapshots.absorb(RunLevelFacts.drain(environment))
         end
 
-        # ADR-15 Amendment (2026-05-20) — fork-based worker pool, the active backend for `workers > 0`.
-        # Builds ONE {WorkerSession} on the parent, then `fork`s N children that copy-on-write inherit it.
-        # Each child analyses a size-balanced slice of `files` (#3513) and writes a Marshal'd {WorkerPayload}
-        # to a temp file; the parent `Process.wait`s every child, merges the payloads, and re-orders
-        # diagnostics by original path order.
-        #
-        # Separate processes have separate GC heaps and `vm->ci_table` (immune to Ruby Bug #22075) and
-        # copy-on-write-inherit every constant (no `Ractor.shareable?` constraint). See the ADR-15 Amendment
-        # + docs/notes/20260520-ractor-pool-cruby-uaf.md.
-        #
-        # A child that exits non-zero (crash / unmarshalable payload) is degraded: the parent re-analyses
-        # that slice in-process and prepends a `pool-degraded` warning.
-        #
-        # Also snapshots the project-signature state off the pre-fork
-        # `session.environment` before any child spawns (#798) — the only environment this backend's
-        # coordinator ever holds, and so the only place those diagnostic rows can be read from.
+        # ADR-15 Amendment — fork-based worker pool, the active backend for `workers > 0`. Builds ONE
+        # {WorkerSession} on the parent, then `fork`s N children that copy-on-write inherit it; each child
+        # analyses a size-balanced slice (#3513) and writes a Marshal'd {WorkerPayload} to a temp file, and
+        # the parent waits, merges payloads, and re-orders diagnostics by path. Immune to Ruby Bug #22075
+        # (separate heaps) with no `Ractor.shareable?` constraint. A child exiting non-zero degrades: the
+        # parent re-analyses that slice in-process with a `pool-degraded` warning. The project-signature
+        # state snapshots off the pre-fork environment (#798) — the only one this coordinator ever holds.
         def analyze_files_in_fork_pool(files, source_files: files) # rubocop:disable Metrics/AbcSize,Metrics/MethodLength
           Environment::ClassRegistry.default
 
@@ -852,32 +762,20 @@ module Rigor
           # Force the full RBS load on the parent so children copy-on-write inherit a warm Environment
           # rather than each rebuilding it after the fork.
           session.environment.rbs_loader&.prewarm
-          # Issue #798 — same set, same ORDER as the sequential path (docs/type-specification/
-          # diagnostic-policy.md § `rbs.coverage.*`): the project-signature state
-          # (`synthesized-namespace`, `quarantined-signature`, `inline-rbs-dropped`, `environment-build-failed`, the
-          # conformance results) has no per-file producer, so this coordinator-side environment is the
-          # only place a pooled run can take it from — exactly as the empty-closure branch above is the
-          # only place an empty run can (#788). Taken BEFORE the fork below: the conformance scan this
-          # runs demands the definition of every `rigor:v1:conforms-to` class, and doing that HERE means
-          # a resulting definition-build failure is already sitting in the parent's loader at the moment
-          # each child copy-on-write-inherits it — every child's own `#drain_reporters` then reports it
-          # right alongside whatever its own slice demanded, with no separate plumbing needed. Left
-          # unconditional, unlike `#harvest_stats` below: these are diagnostic rows, not
-          # `RunStats` telemetry, and the stats gate must not decide which diagnostics a run reports (a
-          # `--workers N --no-stats` run used to say strictly LESS than the sequential path over the
-          # same project).
+          # Issue #798 — same set, same ORDER as the sequential path
+          # (diagnostic-policy.md § `rbs.coverage.*`): no per-file producer exists, so this coordinator-side
+          # environment is the only place a pooled run takes it. Taken BEFORE the fork: the conformance
+          # scan's demand lands in the parent's loader, which each child copy-on-write-inherits and reports
+          # beside its own slice's demands. Unconditional, unlike `#harvest_stats` below: the stats gate
+          # must not decide which diagnostics a run reports.
           harvest_environment_facts { session.environment }
-          # Issue #1051 — taken BEFORE the fork, for the same reason and with the same effect as the harvest
-          # above: `#prepare` ran on the parent when the session was built, so every disclosure a
-          # plugin registers there (the normal case — a disclosure is a fact about the project's inputs,
-          # known before a file is read) is already in this table, in the same order the sequential path
-          # would produce. Each child inherits the identical table and re-offers it in its payload, where
-          # `merge_run_disclosures` drops it as a duplicate; only a disclosure a worker registers while
-          # analysing its own slice adds anything.
+          # Issue #1051 — taken BEFORE the fork: `#prepare` ran on the parent at session build, so its
+          # disclosures (facts about the project's inputs, in sequential order) are already here. Each child
+          # inherits the identical table and re-offers it; `merge_run_disclosures` drops the duplicates, so
+          # only a disclosure registered mid-slice adds anything.
           merge_run_disclosures(session.drain_run_disclosures)
-          # Issue #1900 — the parent's `#prepare` refusals, drained BEFORE the fork: every child inherits the
-          # session's record of what it already reported and drains only its own slice's, so the prepare-time
-          # refusal is counted once, as `--workers 0` counts it, rather than once per worker.
+          # Issue #1900 — the parent's `#prepare` refusals, drained BEFORE the fork so each child drains only
+          # its own slice's and the prepare-time refusal counts once, as `--workers 0` counts it.
           merge_trust_refusals(session.drain_trust_refusals)
           # `RunStats` telemetry only, off the same pre-fork environment.
           harvest_stats { session.environment }
@@ -935,11 +833,8 @@ module Rigor
         # `at_exit` / stdio flush — the payload is already durable on disk by then.
         def run_fork_worker(session, slice, out_path)
           # Re-arm deferred YJIT in the child: the parent's deadline thread does not survive `fork`, so a worker
-          # forked before the deadline fires would otherwise run its whole (dominant) analysis slice un-JITted
-          # no matter how long it takes. {Runtime::Jit.rearm_after_fork} carries what is *left* of the parent's
-          # window, so the run's amortization deadline stays one deadline rather than one per worker. Parallel
-          # mode is opted into for large projects, so a slice reliably outlasts the remainder; a small-project
-          # worker finishes first and stays at no-YJIT parity, exactly as the sequential path would.
+          # forked before the deadline fires would run its whole slice un-JITted. {Runtime::Jit.rearm_after_fork}
+          # carries what is *left* of the parent's window, keeping one amortization deadline for the run.
           Runtime::Jit.rearm_after_fork
           TypeOfMemo.forked
           results, marks = ForkSlices.analyze(session, slice)
@@ -997,36 +892,22 @@ module Rigor
           )
         end
 
-        # ADR-15 Phase 4b.x — drives every cached RBS producer on the main Ractor so each worker can serve
-        # all reflection queries from disk (Marshal-load only). Builds a single coordinator-side
-        # {Environment} for this purpose and returns it fully loaded — issue #798: the caller also reads
-        # the project-signature state off it, since it is the only
-        # environment this backend's coordinator ever holds. Workers still build their OWN
-        # `Environment.for_project` inside the Ractor body, which then routes through `cached_env` instead
-        # of `RBS::EnvironmentLoader.new`.
+        # ADR-15 Phase 4b.x — drives every cached RBS producer on the main Ractor so workers serve all
+        # reflection queries from disk (Marshal-load only), and returns the fully loaded coordinator-side
+        # {Environment} — issue #798: the caller also reads the project-signature state off it, the only
+        # environment this backend's coordinator ever holds. Workers still build their OWN environment
+        # inside the Ractor body, routed through `cached_env`.
         #
-        # Built with the loaded plugin registry over the project's WHOLE file list (#793's rule), exactly
-        # as each worker builds its own. `Environment.for_project` collects plugin-synthesized virtual RBS
-        # only when handed BOTH (`collect_virtual_rbs` short-circuits on a nil registry and on an empty
-        # list), and this used to pass neither: its loader's `virtual_rbs` read empty on every project, so
-        # a carrier snapshotted off it would have been `[]` whatever the rbs-inline comments said — the
-        # method called, the row still missing. Two more things follow from building the environment the
-        # workers build: the env-cache descriptor digests the same signature roots (a plugin's
-        # `signature_paths:`) and the same virtual set, so the slot this warms is the slot the workers
-        # read; and each synthesizer runs once here and is memoised through the cache store (ADR-32 WD5)
-        # instead of once per worker.
+        # Built over the project's WHOLE file list with the loaded registry (#793's rule), as each worker
+        # builds its own: `collect_virtual_rbs` short-circuits on a nil registry or an empty list, and this
+        # used to pass neither, so a carrier snapshotted off it read `[]` whatever the rbs-inline comments
+        # said. The same build also warms the slot the workers read and memoises each synthesizer run
+        # through the cache store (ADR-32 WD5) instead of once per worker.
         #
         # Deliberately NOT {#build_runner_environment}: that hands the environment the run's own reporter
-        # accumulators, and an environment BUILD writes to one of them — `collect_virtual_rbs` records a
-        # synthesizer's parse failures and unhonoured annotations on the `source_rbs_synthesis` reporter.
-        # Every Ractor worker builds this same environment with reporters of its own and drains them back
-        # through {#merge_worker_reporters}, whose replay of that stream appends without dedup, so a
-        # coordinator-side reporter here would count each entry once more than the drains already do. The
-        # other two are written only by demands this environment never receives (the HKT scan, per-file
-        # dispatch); all three are withheld together so the no-double-count holds by construction rather
-        # than by which reads happen to be made. The dispatch-only per-run state (the dependency-source
-        # index, the synthetic-method / project-patched indexes) is withheld for the same reason: nothing
-        # here dispatches.
+        # accumulators, and an environment BUILD writes to one — so entries the workers also drain back
+        # would count twice. The dispatch-only per-run state is withheld for the same reason: nothing here
+        # dispatches.
         # @param source_files — the WHOLE project's file list, never the analyzed subset.
         def prewarm_rbs_cache_for_pool(source_files:, locked_gems: nil)
           warm_env = Environment.for_project(
@@ -1050,12 +931,10 @@ module Rigor
         # @param source_files — issue #793 — the whole project, so this path's environment
         #   carries the same plugin-synthesized RBS the pool workers' would.
         #
-        # Issue #1900 — it also runs `#prepare` on the coordinator-side registry it analyses with, BEFORE the
-        # environment build as the sequential pre-pass does. A pooled run's pre-pass skips `#prepare` (the
-        # workers run it), and this path has no workers, so every plugin used to analyse unprepared and its
-        # prepare rows and prepare-time trust refusals were lost. The rows head the stream, where the pool
-        # backends put their workers' prepare rows; the refusals land on the coordinator's own
-        # {Plugin::IoBoundary}s, which {DiagnosticAggregator#plugin_trust_refusal_diagnostics} reads.
+        # Issue #1900 — it also runs `#prepare` on the coordinator-side registry BEFORE the environment build,
+        # as the sequential pre-pass does: this path has no workers, so plugins analysed unprepared and their
+        # prepare rows and prepare-time trust refusals were lost. Rows head the stream; refusals land on the
+        # coordinator's own {Plugin::IoBoundary}s for the aggregator to read.
         def analyze_files_sequentially_fallback(files, reason:, source_files: files)
           prepare_rows = prepare_coordinator_plugins_once
           environment = build_runner_environment(source_files: source_files)
@@ -1065,10 +944,8 @@ module Rigor
           # failures are drained below, or a failure only that scan reaches is lost.
           harvest_environment_facts { environment }
           diagnostics = prepare_rows + files.flat_map { |path| @analyze_file.call(path, environment) }
-          # Issues #696 / #784 — this path analyses on the coordinator, so its environment IS the one that
-          # reached the failing build and the scan, and it drains the same facts the sequential path does.
-          # Reached whenever `fork` is unavailable (Windows) and on `--incremental` / effects runs without it:
-          # a run that degraded to sequential must not also report less than a sequential run would.
+          # Issues #696 / #784 — this path analyses on the coordinator, so its environment drains the same
+          # facts the sequential path does: a degraded run must not report less than a sequential run would.
           @snapshots.absorb(RunLevelFacts.drain(environment))
           harvest_stats { environment }
           diagnostics.unshift(
@@ -1089,10 +966,9 @@ module Rigor
           Array(@prepare_coordinator_plugins.call)
         end
 
-        # One worker drain ({WorkerSession#drain_reporters}): each reporter absorbs its own snapshot, by
-        # its primitives (#785, #805) so every worker's copy of an entry collapses to the single row a
-        # `--workers=0` run prints, and the drained `:analysis` facts fold in by their merge rules — the
-        # definition-build union (#696) and the first-wins HKT outcome (#784). A key an older drain shape
+        # One worker drain ({WorkerSession#drain_reporters}): each reporter absorbs its own snapshot by its
+        # primitives (#785, #805) so copies collapse to the single `--workers=0` row, and the `:analysis`
+        # facts fold in by their merge rules (union #696, first-wins HKT #784). A key an older drain shape
         # lacks records nothing.
         def merge_worker_reporters(drained)
           RunLevelFacts.absorb_reporters(reporters, drained)

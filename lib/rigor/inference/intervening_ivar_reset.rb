@@ -39,8 +39,7 @@ module Rigor
       # The classes whose instances may be a class or module object: a `self` of one of them may be the receiver of
       # `Foo.class_eval`, and an instance of one of them may be a `self` that is a class object.
       CLASS_OBJECT_CLASSES = Set["Class", "Module", "Object", "BasicObject"].freeze
-      private_constant :NON_RUNNING_NODES, :UNKNOWN_CODE_NODES, :PROC_CALL_NAMES, :SELF_REBINDING_BLOCK_CALLS,
-                       :CLASS_OBJECT_CLASSES
+      private_constant :UNKNOWN_CODE_NODES, :PROC_CALL_NAMES, :SELF_REBINDING_BLOCK_CALLS, :CLASS_OBJECT_CLASSES
 
       module_function
 
@@ -113,6 +112,7 @@ module Rigor
         environment = scope.environment
         chain.search(scope) { |entry| module_entry?(entry, environment) || nil } ? true : false
       end
+      private_class_method :module_subclass?
 
       # Whether a chain entry makes the class a possible `Module` subclass: a project entry {.module_like?}, or an
       # external superclass that names no class the environment knows, or one {.module_like?}. An external mixin
@@ -125,11 +125,29 @@ module Rigor
                      .select { |candidate| environment.class_known?(candidate) }
         known.empty? || known.any? { |candidate| module_like?(candidate, environment) }
       end
+      private_class_method :module_entry?
 
       def module_like?(name, environment)
         %i[subclass equal].include?(environment.class_ordering(name, "Module"))
       end
-      private_class_method :plain_class?, :module_subclass?, :module_entry?, :module_like?
+      private_class_method :module_like?
+      private_class_method :plain_class?
+
+      # Issue #1402 — `scope` past a statement call whose receiver or arguments run code the program does not
+      # show (`@items << yield`, `puts(yield)`, `log(blk.call)`, `items.each(&blk)`): {.widen} over every narrowed
+      # name, as past a statement `yield`. Every other call in them is the operand walk's.
+      def after_operands(call_node, scope)
+        return scope unless narrowed_ivars?(scope)
+
+        found = []
+        collect_calls(call_node.receiver, false, found, scope, unknown_only: true)
+        collect_calls(call_node.arguments, false, found, scope, unknown_only: true)
+        block = call_node.block
+        found << block if block.is_a?(Prism::BlockArgumentNode) && block.expression.is_a?(Prism::LocalVariableReadNode)
+        return scope if found.empty?
+
+        widen(scope, mark: true) { nil }
+      end
 
       # Issue #1402 — `scope` past a call on another receiver whose literal block may make a {.candidate?} call
       # (`[1].each { reset }`, `items.each { yield }`): {.widen} over the names those calls may write, as
@@ -156,17 +174,11 @@ module Rigor
       end
 
       # {.widen} past `calls`, under `mark: true`, over the names they are proven to write and the contents they are
-      # proven to mutate ({.proven_effects}), or over every name when one of them is not proven. A name in `kept` is
-      # one no call writes last.
-      def widen_past(calls, scope, kept: Set.new)
-        widen(scope, mark: true) do
-          effects = proven_effects(calls, scope)
-          next effects if kept.empty?
-          next class_ivar_seed(scope).keys.to_set - kept if effects.nil?
-
-          effects.with(written: effects.written - kept)
-        end
+      # proven to mutate ({.proven_effects}), or over every name when one of them is not proven.
+      def widen_past(calls, scope)
+        widen(scope, mark: true) { proven_effects(calls, scope) }
       end
+      private_class_method :widen_past
 
       # `scope` with each instance variable narrowed below its class-ivar seed widened back over the seed. The block
       # answers the names the call may write, or nil for any; it runs at most once, and only when an instance
@@ -222,6 +234,7 @@ module Rigor
 
         mark != :unproven || (writes.nil? && !direct.call.include?(name))
       end
+      private_class_method :widen_marks?
 
       # `scope` with the instance variable `name`, bound to `local_type`, at the unknown store of each call
       # `mutated` names for it; `scope` itself when it names none or no store widens the binding.
@@ -232,7 +245,7 @@ module Rigor
         widened = UnknownStoreWidening.widen(local_type, sites)
         widened == local_type ? scope : scope.with_ivar(name, widened)
       end
-      private_class_method :widen_marks?, :widen_mutated
+      private_class_method :widen_mutated
 
       # A callable answering `callable`'s `Set`, computed on the first call; an empty one when `callable` is nil.
       def lazy_set(callable)
@@ -332,6 +345,7 @@ module Rigor
           !local_type.nil? && local_type != seed_type
         end
       end
+      private_class_method :narrowed_ivars?
 
       def class_ivar_seed(scope)
         self_type = scope.self_type

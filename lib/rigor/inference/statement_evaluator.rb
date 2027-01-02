@@ -5487,9 +5487,9 @@ module Rigor
       # Issue #1402 — a proc's call (`blk.call`) is a candidate too, and so is a call on another receiver whose literal
       # block makes one ({InterveningIvarReset.after_block}: `[1].each { reset }`). Both widen as a condition's
       # calls do, marking a binding whose narrowing had ruled `nil` out, since the code they run is far more often
-      # code that leaves the variable alone. A call in the call's receiver or arguments widens the same way
-      # ({OperandIvarRewrites.after_operands}: `puts(yield)`, and since issue #4501 `$stdout.puts(reset)`); for a
-      # call with a literal block {#forget_operand_specials} did it before the block ran.
+      # code that leaves the variable alone. A `yield` or proc call in the call's receiver or arguments
+      # (`@items << yield`, `puts(yield)`) widens every narrowed ivar ({InterveningIvarReset.after_operands}), and a
+      # self-call there (`$stdout.puts(reset)`) un-types a `nil` one it assigns ({OperandIvarRewrites}, issue #4501).
       #
       # Issue #2039 — an implicit-self or `self.` call marks on the same rule only when its write set is unproven
       # and its callee's body shows no possibly-nil write of the ivar (`mark: :unproven`, {DirectIvarWrites}):
@@ -5506,8 +5506,7 @@ module Rigor
           else
             InterveningIvarReset.after_block(call_node, current_scope)
           end
-
-        OperandIvarRewrites.after_operands(call_node, widened)
+        InterveningIvarReset.after_operands(call_node, OperandIvarRewrites.after_operands(call_node, widened))
       end
 
       # Issue #1596 — the ivars the implicit-self / `self.` call `call_node` may write, or nil when that is not proven

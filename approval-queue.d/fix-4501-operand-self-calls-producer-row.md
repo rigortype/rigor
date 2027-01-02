@@ -13,7 +13,7 @@
 ## Options and trade-offs
 
 - **Add the entry.** The search names no class and derives no declaration context, so the gate has nothing to protect here.
-- **Search through those bodies too.** A write that never runs would count, and a variable would lose its type for it.
+- **Search through those bodies too.** A write that never runs would count, and a true `nil` report would be lost for it.
 - **Share `DirectIvarWrites`' walk, which has an entry already.** That walk answers another question (which writes may be `nil`) and its module is at the length limit.
 
 ## Decision

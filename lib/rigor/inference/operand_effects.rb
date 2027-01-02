@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../source/node_children"
 require_relative "captured_locals"
+require_relative "class_body_globals"
 require_relative "element_read_widening"
 require_relative "jump_targets"
 require_relative "mutation_widening"
@@ -23,7 +24,8 @@ module Rigor
     # class-variable and global write counts wherever it is, and so does an index `||=` / `&&=` / `op=`,
     # whose store widens its receiver. A jump counts only where it targets the construct around the
     # expression ({JumpTargets}). A `def`, class or module body is a scope of its own, and `defined?`
-    # evaluates nothing, so neither is looked into.
+    # evaluates nothing, so neither is looked into, but for a class or module body that changes a global
+    # ({ClassBodyGlobals.changes}, issue #4508), which {.any?} counts.
     #
     # An in-place mutation counts on the same terms as a write ({.outliving_mutation?}): a call to a name the
     # straight-line widening responds to ({MutationWidening::SHAPE_MUTATORS}) on a receiver naming a variable
@@ -88,7 +90,7 @@ module Rigor
         return true if OUTLIVING_WRITE_NODES.include?(klass)
         return true if jumps && JUMP_NODES.include?(klass)
         return true if klass == Prism::CallNode && outliving_mutation?(node, nesting)
-        return block_defined_method_mutation?(node, nesting) if OPAQUE_NODES.include?(klass)
+        return opaque_effect?(node, nesting) if OPAQUE_NODES.include?(klass)
 
         nesting += 1 if SCOPE_NODES.include?(klass)
         jumps &&= !JumpTargets.boundary?(node)
@@ -98,7 +100,12 @@ module Rigor
       end
       private_class_method :effect?
 
-      # Issue #3163 — the one effect an opaque node has: a `def` under a block or lambda whose body mutates a
+      def opaque_effect?(node, nesting)
+        block_defined_method_mutation?(node, nesting) || !ClassBodyGlobals.changes(node).nil?
+      end
+      private_class_method :opaque_effect?
+
+      # Issue #3163 — the one effect a `def` has: one under a block or lambda whose body mutates a
       # non-local in place ({.method_mutation?}).
       def block_defined_method_mutation?(node, nesting)
         node.instance_of?(Prism::DefNode) && nesting.positive? && method_mutation?(node)

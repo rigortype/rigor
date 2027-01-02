@@ -22,13 +22,12 @@ require_relative "../rooted_glob"
 
 module Rigor
   module Plugin
-    # Base class every Rigor plugin subclasses. The plugin gem subclasses {Base}, declares its identity
-    # through {.manifest}, registers the subclass with {Rigor::Plugin.register}, and overrides {#init} to wire
-    # up any state it needs from the injected service container.
+    # Base class every Rigor plugin subclasses: declare identity through {.manifest}, register with
+    # {Rigor::Plugin.register}, and override {#init} to wire state from the service container.
     #
-    # This class implements all plugin protocol hooks: per-call return-type contributions (`dynamic_return`),
+    # Implements all plugin protocol hooks: per-call return-type contributions (`dynamic_return`),
     # narrowing-fact contributions (`narrowing_facts`), AST node rules (`node_rule`), and producer/cache
-    # hooks. Cumulative implementation per the ADR-37 / ADR-52 slice chain.
+    # hooks (ADR-37 / ADR-52).
     #
     # Example plugin:
     #
@@ -78,39 +77,28 @@ module Rigor
         #     end
         #   end
         #
-        # The block runs through `instance_exec` so `self` inside the body is the plugin instance —
-        # `io_boundary`, `services`, `manifest`, `config` are all in scope. The block receives the call-site
-        # `params` Hash as its sole argument; the same params Hash mixes into the cache key per
-        # `Cache::Descriptor#cache_key_for`.
+        # The block runs through `instance_exec` so `self` is the plugin instance (`io_boundary`,
+        # `services`, `manifest`, `config` in scope) and receives the call-site `params` Hash, which also
+        # mixes into the cache key per `Cache::Descriptor#cache_key_for`.
         #
-        # `serialize:` / `deserialize:` apply to the producer's return VALUE (the cache layer wraps them
-        # around the record-and-validate entry pair itself). Default round-trip is `Marshal.dump` /
-        # `Marshal.load` per the v0.0.9 callable surface; producers whose return values are not Marshal-clean
-        # must supply their own pair.
+        # `serialize:` / `deserialize:` apply to the producer's return VALUE. Default round-trip is
+        # `Marshal.dump` / `Marshal.load`; producers whose values are not Marshal-clean supply their own pair.
         #
-        # `watch:` (ADR-60 WD3) declares the glob coverage of a discovery-style producer — the files whose
-        # addition / removal / edit must invalidate the cached value even when the producer block never read
-        # them individually (e.g. it globbed a directory itself). It is either
-        #
-        # - a static Array of `[roots, pattern, ...]` tuples (`roots` a String or Array of Strings; one or
-        #   more glob-pattern suffixes per tuple — the same shape {#glob_descriptor} takes), or
-        # - a Proc, run through `instance_exec` on the plugin instance at `cache_for` invocation time (NEVER
-        #   at class-definition time — search roots are typically computed in `#init` from config), returning
-        #   the same tuple Array.
-        #
-        # The evaluated tuples become {Cache::Descriptor::GlobEntry} rows in the dependency descriptor
-        # recorded after the block runs; `Descriptor#fresh?` re-globs + re-digests on the next run.
+        # `watch:` (ADR-60 WD3) declares the glob coverage of a discovery-style producer — files whose
+        # addition / removal / edit invalidate the cached value even when the block never read them
+        # individually. Either a static Array of `[roots, pattern, ...]` tuples (same shape
+        # {#glob_descriptor} takes), or a Proc run through `instance_exec` at `cache_for` time (NEVER at
+        # class-definition time — search roots are typically computed in `#init` from config). The tuples
+        # become {Cache::Descriptor::GlobEntry} rows in the post-block dependency descriptor.
         #
         # Producer ids are auto-prefixed `plugin.<manifest.id>.` at the cache layer (slice 6-C) so plugin-side
         # ids cannot collide with built-in producers.
         #
         # `generation_cap:` declares how many generations of this producer's entries survive
-        # `Cache::Store#evict!`'s compaction pass. The default —
-        # `Cache::Store::UNBOUNDED_GENERATIONS` — suits the usual plugin producer, which keys per file or per
-        # discovered unit and keeps many entries live at once; only the size-based LRU pass bounds it. A
-        # producer whose entries are WHOLE-PROJECT and content-keyed (each run's inputs produce a fresh key
-        # and orphan the previous one) should declare a small positive Integer instead, so the orphans are
-        # reclaimed rather than accumulating under the global byte cap.
+        # `Cache::Store#evict!`'s compaction pass. The default (`Cache::Store::UNBOUNDED_GENERATIONS`) suits
+        # the usual per-file or per-unit producer; a WHOLE-PROJECT content-keyed producer (each run's inputs
+        # produce a fresh key and orphan the previous one) should declare a small positive Integer so the
+        # orphans are reclaimed rather than accumulating under the global byte cap.
         def producer(id, watch: nil, serialize: nil, deserialize: nil,
                      generation_cap: Cache::Store::UNBOUNDED_GENERATIONS, &block)
           raise ArgumentError, "Plugin::Base.producer requires a block body" if block.nil?
@@ -155,9 +143,8 @@ module Rigor
           (@producers || {}).dup.freeze
         end
 
-        # ADR-37 slice 1 — declares a node-scoped diagnostic rule. The engine owns a single AST walk per file
-        # (see {#node_rule_diagnostics}) and dispatches each node to the rules registered for its type, so a
-        # plugin author writes the check, never the traversal:
+        # ADR-37 slice 1 — declares a node-scoped diagnostic rule. The engine owns the single AST walk
+        # per file (see {#node_rule_diagnostics}); the author writes the check, never the traversal:
         #
         #   class MyPlugin < Rigor::Plugin::Base
         #     manifest(id: "demo", version: "0.1.0")
@@ -169,18 +156,15 @@ module Rigor
         #   end
         #
         # `node_type` is a `Prism::Node` subclass; the rule fires for every node where
-        # `node.is_a?(node_type)`. The block runs through `instance_exec` so `self` is the plugin instance —
-        # `config`, `services`, `io_boundary`, `diagnostic`, and the cross-plugin `services.fact_store` are
-        # all in scope. It receives `(node, scope, path, file_context, context)` — the fourth argument is the
-        # value built by {.node_file_context} for a two-pass plugin (`nil` otherwise); the fifth is a
-        # {Rigor::Plugin::NodeContext} carrying the node's lexical ancestors (enclosing class / method / block
-        # DSL). Trailing arguments may be omitted from the block's parameter list. The block MUST return an
-        # Array of `Rigor::Analysis::Diagnostic` (an empty array to fire nothing); the runner stamps
-        # `plugin.<id>` provenance.
+        # `node.is_a?(node_type)`. The block runs through `instance_exec` on the plugin instance (`config`,
+        # `services`, `io_boundary`, `diagnostic`, `services.fact_store` in scope) and receives `(node,
+        # scope, path, file_context, context)` — the fourth is {.node_file_context}'s value (`nil` without
+        # one); the fifth is a {Rigor::Plugin::NodeContext} of the node's lexical ancestors. Trailing
+        # arguments may be omitted. The block MUST return an Array of `Rigor::Analysis::Diagnostic` (empty to
+        # fire nothing); the runner stamps `plugin.<id>` provenance.
         #
-        # Multiple rules for the same `node_type` are allowed and run in declaration order. This is the
-        # {.producer}-style class DSL rather than a manifest field because a rule carries logic that needs the
-        # plugin instance, not pure data.
+        # Multiple rules for the same `node_type` run in declaration order. A class DSL (not a manifest
+        # field) because a rule carries logic needing the plugin instance, not pure data.
         def node_rule(node_type, &block)
           raise ArgumentError, "Plugin::Base.node_rule requires a block body" if block.nil?
           unless node_type.is_a?(Class) && node_type <= Prism::Node
@@ -193,16 +177,15 @@ module Rigor
           node_type
         end
 
-        # Frozen snapshot of the declared node rules, in declaration order. Not inherited from a superclass —
-        # like {.producers}, the loader instantiates one subclass per registration.
+        # Frozen snapshot of the declared node rules, in declaration order. Not inherited — like
+        # {.producers}, the loader instantiates one subclass per registration.
         def node_rules
           (@node_rules || []).dup.freeze
         end
 
         # ADR-37 slice 1c — declares a per-file context builder for a two-pass (collect-then-validate)
-        # plugin. The block runs once per analysed file (via `instance_exec`, so the plugin instance is
-        # `self`) BEFORE any node rule fires, receives `(root, scope)`, and returns an arbitrary file-local
-        # value that is threaded to every {.node_rule} block as its fourth argument:
+        # plugin. The block runs once per analysed file BEFORE any node rule fires, receives `(root, scope)`,
+        # and returns a file-local value threaded to every {.node_rule} block as its fourth argument:
         #
         #   node_file_context do |root, _scope|
         #     collect_declared_states(root)        # the "collect" pass
@@ -213,14 +196,11 @@ module Rigor
         #     validate(node, path, states)         # the "validate" pass
         #   end
         #
-        # This is what lets a same-file two-pass plugin drop its hand-rolled validate walk: the collect pass
-        # computes the closed namespace once (it MUST complete before validation because a reference may
-        # precede its declaration), and the engine owns the validate walk. A cross-file collect belongs in
-        # `#prepare` + `services.fact_store` instead — a node rule reads the fact directly and needs no
-        # per-file context.
+        # The collect pass computes the closed namespace once before validation (a reference may precede
+        # its declaration), and the engine owns the validate walk. A cross-file collect belongs in `#prepare`
+        # + `services.fact_store` instead — no per-file context needed.
         #
-        # Only one builder per plugin; a second declaration replaces the first. The block result is `nil`
-        # when none is declared.
+        # Only one builder per plugin; a second declaration replaces the first.
         def node_file_context(&block)
           raise ArgumentError, "Plugin::Base.node_file_context requires a block body" if block.nil?
 
@@ -254,10 +234,9 @@ module Rigor
         #     # the block reads the receiver's shape itself
         #   end
         #
-        # `receivers:` is a non-empty Array of class names; the engine calls the block only when the call's
-        # receiver type's class equals or inherits from one of them (via `Environment#class_ordering`) AND
-        # is of the kind the entry names. It MAY be omitted — then the rule is receiver-independent and
-        # fires on `methods:` alone.
+        # `receivers:` is a non-empty Array of class names; the engine calls the block only when the
+        # call's receiver type's class equals or inherits from one of them AND is of the kind the entry
+        # names. It MAY be omitted — then the rule is receiver-independent and fires on `methods:` alone.
         #
         # Issue #701 — an entry carries the receiver KIND in RBS's own spelling. `"Widget"` matches an
         # INSTANCE receiver; `"singleton(Widget)"` matches the class object itself; a rule that wants both
@@ -267,18 +246,14 @@ module Rigor
         #   dynamic_return receivers: ["singleton(Widget)"], methods: [:build]       # Widget.build
         #   dynamic_return receivers: ["Widget", "singleton(Widget)"]                # either
         #
-        # An instance rule that also answered on the class typed a call the plugin never modelled, and since
-        # #653 a plugin's answer suppresses `call.undefined-method` — so the class-level miss went silent on
-        # the say-so of a rule written for the instance.
+        # An instance rule that also answered on the class typed a call the plugin never modelled, and
+        # since #653 a plugin's answer suppresses `call.undefined-method` — so the class-level miss went
+        # silent on the say-so of a rule written for the instance.
         #
-        # `methods:` is an Array of Symbol method names. When provided, the block is skipped unless
-        # `call_node.name` is in the list — declarative and cheaper than an in-block guard (the engine
-        # compiles it into the registry's contribution table, ADR-52 WD1). It is REQUIRED when `receivers:`
-        # is omitted: a rule gated on neither would fire on every dispatch, which is exactly the ungated cost
-        # the `flow_contribution_for` escape valve carries — `dynamic_return` declines to reintroduce it.
-        #
-        # Method-name and type-shape refinement can still be done inside the block. The block runs through
-        # `instance_exec`, so `config` / `services` are in scope.
+        # `methods:` is an Array of Symbol method names. The block is skipped unless `call_node.name` is in
+        # the list — declarative and cheaper than an in-block guard (compiled into the registry's contribution
+        # table, ADR-52 WD1). REQUIRED when `receivers:` is omitted: a rule gated on neither would fire on
+        # every dispatch, the ungated cost `dynamic_return` declines to reintroduce.
         # ADR-52 slice 3 — `receivers:` may also be a **callable** (a `-> { ... }` resolved once per run,
         # lazily, the first time the rule is consulted — always after `#prepare`) for a receiver set the
         # plugin only knows at run time:
@@ -288,14 +263,11 @@ module Rigor
         #     # found; the block does the precise per-call lookup
         #   end
         #
-        # A callable's entries carry the kind the same way — `-> { names.map { "singleton(#{_1})" } }` for a
-        # discovered set of class-level receivers.
-        #
-        # The callable runs through `instance_exec`, so it reads the plugin's own `#prepare`-built indexes.
-        # It MUST be idempotent and post-`#prepare`-safe — reference a lazily-built / memoised index (as
-        # activestorage's `attachment_index` and activerecord's `model_index` are), never a value captured at
-        # class-definition time. The resolved set is a safe over-approximation of the block's own filter (it
-        # admits subclasses too), so the block stays the precise gate and diagnostics are unchanged.
+        # A callable's entries carry the kind the same way. It runs through `instance_exec`, so it reads
+        # the plugin's own `#prepare`-built indexes, and MUST be idempotent and post-`#prepare`-safe —
+        # reference a lazily-built / memoised index, never a value captured at class-definition time. The
+        # resolved set is a safe over-approximation of the block's own filter, so the block stays the precise
+        # gate and diagnostics are unchanged.
         #
         # ADR-52 slice 4 — `methods:` may ALSO be a callable, for a method-name set the plugin only knows at
         # run time (a Sorbet catalog's keys, a config-derived DSL method name):
@@ -304,11 +276,9 @@ module Rigor
         #     ...
         #   end
         #
-        # Same contract as a callable `receivers:` — `instance_exec`'d, resolved lazily after `#prepare`,
-        # memoised, idempotent. A callable method set cannot be compiled into the registry's name gate (it is
-        # unknown at registry-build time), so the plugin is consulted on every dispatch and the name filter
-        # runs in this instance path instead — the block still only fires for a listed name, so diagnostics
-        # are unchanged.
+        # Same contract as a callable `receivers:`. It cannot compile into the registry name gate
+        # (unknown at registry-build time), so the plugin is consulted on every dispatch and the name filter
+        # runs here instead — the block still only fires for a listed name, so diagnostics are unchanged.
         # ADR-52 slice 5a — `file_methods:` is the per-file specialisation of the run-time `methods:`
         # callable, for a name set that varies per analysed file (rigor-rspec's `let` names — the names
         # depend on each file's `describe`/`let` structure, so one run-wide set cannot exist). The callable
@@ -318,11 +288,10 @@ module Rigor
         #     ...
         #   end
         #
-        # Same idempotence contract as the other callables, plus: it MUST tolerate any path the engine
-        # analyses (return `[]` / nil for a file it has no names for — never raise). Like a callable
-        # `methods:`, it cannot compile into the registry name gate, so the plugin is consulted on every
-        # dispatch and filtered here. `file_methods:` replaces `methods:` (declaring both is rejected — they
-        # are the same gate at two scopes); it MAY combine with `receivers:`.
+        # Same idempotence contract, plus: it MUST tolerate any path the engine analyses (return `[]` /
+        # nil for a file it has no names for — never raise). Like a callable `methods:`, it cannot compile
+        # into the registry name gate, so the plugin is consulted on every dispatch and filtered here.
+        # `file_methods:` replaces `methods:` (declaring both is rejected); it MAY combine with `receivers:`.
         def dynamic_return(receivers: nil, methods: nil, file_methods: nil, &block)
           raise ArgumentError, "Plugin::Base.dynamic_return requires a block body" if block.nil?
 
@@ -341,8 +310,8 @@ module Rigor
           nil
         end
 
-        # A class-name Array is frozen element-wise; a run-time callable (ADR-52 slice 3) is stored verbatim
-        # and resolved per instance.
+        # A class-name Array is frozen element-wise; a run-time callable is stored verbatim and
+        # resolved per instance (ADR-52 slice 3).
         def normalize_dynamic_return_receivers(receivers)
           return nil if receivers.nil?
           return receivers if receivers.respond_to?(:call)
@@ -351,8 +320,8 @@ module Rigor
         end
         private :normalize_dynamic_return_receivers
 
-        # A method-name Array is symbol-normalised + frozen; a run-time callable (ADR-52 slice 4) is stored
-        # verbatim and resolved per instance.
+        # A method-name Array is symbol-normalised + frozen; a run-time callable is stored verbatim and
+        # resolved per instance (ADR-52 slice 4).
         def normalize_dynamic_return_methods(methods)
           return nil if methods.nil?
           return methods if methods.respond_to?(:call)
@@ -361,12 +330,9 @@ module Rigor
         end
         private :normalize_dynamic_return_methods
 
-        # Frozen snapshot of the declared dynamic-return rules. Memoised: `@dynamic_returns` is built once at
-        # class-definition time (via `dynamic_return`) and never mutated during analysis, and every element
-        # is already frozen, so a fresh `dup.freeze` per call was pure waste — the engine calls this for
-        # every plugin on every dispatch (`collect_plugin_contributions`), making it a top allocation site on
-        # plugin-heavy projects. The cached frozen array is immutable, so sharing one instance across callers
-        # is safe.
+        # Frozen snapshot of the declared dynamic-return rules. Memoised because the engine calls this
+        # for every plugin on every dispatch — a fresh `dup.freeze` per call was a top allocation site on
+        # plugin-heavy projects; the cached frozen array is immutable, so sharing it is safe.
         # rubocop:disable Naming/MemoizedInstanceVariableName -- the natural name `@dynamic_returns` is the
         # canonical (mutable-at-definition) store this snapshots; the memo must be distinct.
         def dynamic_returns
@@ -374,8 +340,7 @@ module Rigor
         end
         # rubocop:enable Naming/MemoizedInstanceVariableName
 
-        # ADR-52 WD2 — a rule must gate on something. `receivers:` alone, `methods:` alone, or both are
-        # valid; neither is not (it would fire on every dispatch).
+        # ADR-52 WD2 — a rule must gate on something; neither gate fires on every dispatch.
         def validate_dynamic_return_gate!(receivers, methods, file_methods)
           return unless receivers.nil? && file_methods.nil?
           return if (methods.is_a?(Array) && !methods.empty?) || methods.respond_to?(:call)
@@ -442,25 +407,19 @@ module Rigor
                 :validate_dynamic_return_methods!, :validate_dynamic_return_file_methods!,
                 :valid_dynamic_return_receiver?
 
-        # ADR-37 slice 2 — declares a predicate/assertion narrowing contribution, method-gated. The narrow
-        # successor to the `post_return_facts` slot of the deleted `flow_contribution_for` hook (ADR-52 WD3):
+        # ADR-37 slice 2 — declares a predicate/assertion narrowing contribution, method-gated
+        # (successor to the `post_return_facts` slot of the deleted `flow_contribution_for`, ADR-52 WD3):
         #
         #   narrowing_facts methods: [:assert_kind_of] do |call_node, scope|
         #     # return an Array of post-return facts, or nil
         #   end
         #
-        # `methods:` is a non-empty Array of method names; the engine calls the block only when
-        # `call_node.name` is one of them. The block returns the same `post_return_facts` the merger applies.
+        # The block returns the same `post_return_facts` the merger applies. This hook supplies post-return
+        # *narrowing facts* (e.g. `assert_kind_of(String, x)` ⇒ `x` narrows to `String` on the continuation).
+        # It does NOT give a call a *type* — for that use {dynamic_return} or manifest `signature_paths:`.
         #
-        # This hook supplies post-return *narrowing facts* — the predicate/assertion edges a call establishes
-        # about its arguments or receiver, e.g. `assert_kind_of(String, x)` ⇒ `x` is narrowed to `String` on
-        # the continuation. It does NOT give a call a *type*; for that use {dynamic_return} (per-call-site)
-        # or contribute RBS via the manifest `signature_paths:`. `dynamic_return` is the type slot, this is
-        # the fact slot.
-        #
-        # Renamed from `type_specifier` (ADR-80): the old name read as a parallel to `dynamic_return` (a
-        # type) when it actually returns facts. The old verb was a deprecating alias through 0.2.x and is
-        # gone in 0.3.0 — `narrowing_facts` is the only spelling.
+        # Renamed from `type_specifier` (ADR-80); the old alias died in 0.3.0 — `narrowing_facts` is the only
+        # spelling.
         def narrowing_facts(methods:, &block)
           raise ArgumentError, "Plugin::Base.narrowing_facts requires a block body" if block.nil?
           unless methods.is_a?(Array) && !methods.empty? &&
@@ -475,9 +434,8 @@ module Rigor
           nil
         end
 
-        # Frozen snapshot of the declared narrowing-facts rules. Memoised for the same reason as
-        # {dynamic_returns} — consulted per plugin per dispatch, over an array fixed at class-definition
-        # time.
+        # Frozen snapshot of the declared narrowing-facts rules. Memoised like {dynamic_returns} —
+        # consulted per plugin per dispatch over an array fixed at class-definition time.
         # rubocop:disable-next Naming/MemoizedInstanceVariableName -- see dynamic_returns
         def narrowing_facts_rules
           @narrowing_facts_rules_snapshot ||= (@narrowing_facts_rules || []).dup.freeze
@@ -512,16 +470,12 @@ module Rigor
         nil
       end
 
-      # NOTE: (ADR-52 WD3): the legacy ungated per-call hook `flow_contribution_for` was DELETED here pre-1.0
-      # after its five production users migrated. Per-call return types are declared via the gated
-      # {.dynamic_return} DSL (static / run-time / per-file name sets, static / run-time receiver sets);
-      # post-return narrowing facts via {.narrowing_facts}. See the CHANGELOG migration note for the
-      # idiom-by-idiom mapping.
+      # NOTE: (ADR-52 WD3) the legacy ungated per-call hook `flow_contribution_for` was DELETED here
+      # pre-1.0. Per-call return types go through {.dynamic_return}; post-return narrowing facts through
+      # {.narrowing_facts}. See the CHANGELOG migration note for the idiom-by-idiom mapping.
 
-      # ADR-9 slice 3 — per-run preparation hook. The runner invokes `#prepare(services)` on every loaded
-      # plugin once per `Analysis::Runner.run`, after `#init` has run on every plugin and before any
-      # `#diagnostics_for_file` call. Plugins use this hook to compute and publish facts other plugins
-      # consume:
+      # ADR-9 slice 3 — per-run preparation hook, invoked once per run after every `#init` and before
+      # any `#diagnostics_for_file`. Plugins compute and publish facts for other plugins to consume:
       #
       #   def prepare(services)
       #     services.fact_store.publish(
@@ -529,75 +483,45 @@ module Rigor
       #     )
       #   end
       #
-      # Default no-op so plugins without facts to publish leave `#prepare` unimplemented. Failures isolate as
-      # `:plugin_loader runtime-error` diagnostics; a plugin that raises in `#prepare` has its facts
-      # considered un-published and downstream consumers see `nil` from `fact_store.read`.
-      #
-      # Slice 3 calls plugins in registration order. ADR-9 slice 5 introduces topological ordering by
-      # `consumes:` so producers always run before consumers.
+      # Default no-op. Failures isolate as `:plugin_loader runtime-error` diagnostics; a plugin that raises
+      # has its facts considered un-published (downstream `fact_store.read` sees `nil`). Registration order
+      # by default; ADR-9 slice 5 orders topologically by `consumes:`.
       def prepare(services) # rubocop:disable Lint/UnusedMethodArgument
         nil
       end
 
-      # ADR-7 § "Slice 5-A" — per-file diagnostic emission hook. Override in plugin subclasses to return an
-      # array of `Rigor::Analysis::Diagnostic` rows for the analysed file. The runner stamps each returned
-      # diagnostic with `source_family: "plugin.<manifest.id>"` automatically per ADR-7 § "Slice 5-B"; plugin
-      # authors should construct diagnostics without setting `source_family` (any value they pass is
-      # overwritten).
+      # ADR-7 § "Slice 5-A" — per-file diagnostic emission hook returning an array of
+      # `Rigor::Analysis::Diagnostic` rows. The runner stamps `source_family: "plugin.<manifest.id>"`
+      # automatically (§ "Slice 5-B"); never set it (any value passed is overwritten).
       #
-      # `path` is the analysed file path; `scope` is the entry `Rigor::Scope` after `ScopeIndexer` ran; `root`
-      # is the parsed `Prism::Node` root. Plugin authors can traverse `root` themselves or declare rules via
-      # the `.node_rule` DSL (ADR-37, shipped). The PHPStan-style `Rule<TNode>` base class mentioned in ADR-2
-      # was superseded by the block-based `.node_rule` DSL.
-      #
-      # Default returns `[]` so plugins that contribute through other channels (e.g. slice-4 narrowing
-      # contributions, slice-6 cache producers) do not have to override.
+      # `path` is the analysed file; `scope` the entry `Rigor::Scope`; `root` the parsed `Prism::Node` root.
+      # Traverse `root` directly or declare rules via the `.node_rule` DSL (ADR-37). Default returns `[]`.
       def diagnostics_for_file(path:, scope:, root:) # rubocop:disable Lint/UnusedMethodArgument
         []
       end
 
-      # #392 — the **template-unit** transform: compile one non-Ruby project file into the Ruby the engine
-      # analyses (ADR-16 Tier D, revived; design note § 11.3). The engine globs the manifest's
-      # `template_globs:`, reads each match's bytes, and calls this once per match on the PARENT, before any
-      # analysis — so the transform runs exactly once per file per run and its result marshals into every
-      # fork-pool worker.
+      # #392 — the **template-unit** transform: compile one non-Ruby project file into the Ruby the
+      # engine analyses (ADR-16 Tier D). The engine globs the manifest's `template_globs:` and calls this
+      # once per match, before any analysis, so the transform runs exactly once per file per run.
       #
-      # Returns an `Array<Rigor::Plugin::TemplateUnit>`; an empty array declines the file, which is the
-      # right answer for a match the plugin's glob caught but its compiler cannot read. The default returns
-      # `[]`, so a plugin that declares no `template_globs:` is never asked and one that does may still
-      # decline per file.
-      #
-      # A raise isolates exactly like `#diagnostics_for_file`: the file contributes no unit and the run
-      # continues. The hook is the one place a template-unit plugin runs code — everything downstream is
-      # the frozen value object — which is what keeps the engine's analysis of a unit identical to its
-      # analysis of a `.rb` file.
+      # Returns an `Array<Rigor::Plugin::TemplateUnit>`; an empty array declines the file — the right answer
+      # for a match the glob caught but the compiler cannot read. A raise isolates like
+      # `#diagnostics_for_file`: the file contributes no unit and the run continues.
       def template_units_for_file(path:, source:) # rubocop:disable Lint/UnusedMethodArgument
         []
       end
 
-      # #1047 — called once at the start of every template-unit COLLECTION PASS over this plugin's claim,
-      # before any `#template_units_for_file` of that pass and whether or not the pass ends up calling it
-      # (a warm pass may carry every unit and compile none). A plugin whose transform reads state gathered
-      # ACROSS its claimed files — rigor-actionpack seeds a partial's locals from the render sites in every
-      # view — memoises that state on its instance, and a long-lived owner keeps the instance across
-      # passes; this is where such a plugin learns that the memo may now be stale. The collector's
-      # per-call order is not a substitute: a warm pass offers only the editor's buffer, so no sequence of
-      # paths can tell one pass from the next.
-      #
-      # The default does nothing. A raise is swallowed: the pass continues, and the plugin's own
-      # revalidation simply does not run for it.
+      # #1047 — called once at the start of every template-unit COLLECTION PASS over this plugin's
+      # claim, before any `#template_units_for_file` of that pass. A plugin whose transform reads state
+      # gathered ACROSS its claimed files memoises it on its instance; a long-lived owner keeps the instance
+      # across passes, so this is where it learns the memo may be stale. A raise is swallowed: the pass
+      # continues without the plugin's revalidation.
       def template_units_pass_started; end
 
       # ADR-37 slice 1 — runs the plugin's declared {.node_rule}s over one file and returns their
-      # diagnostics. The engine owns the single AST walk here so plugin authors never hand-roll a traversal:
-      # every node reachable from `root` is offered to each rule whose `node_type` it satisfies
-      # (`node.is_a?`), the rule's block is `instance_exec`'d on this plugin instance with
-      # `(node, scope, path)`, and the returned diagnostics are concatenated in (node, declaration) order.
-      #
-      # Returns `[]` immediately when the plugin declares no node rules, so it is a zero-cost no-op for every
-      # plugin that does not use the DSL. The runner calls it alongside `#diagnostics_for_file` and stamps
-      # `plugin.<id>` provenance on the result; a raise propagates to the runner's per-plugin isolation
-      # boundary.
+      # diagnostics in (node, declaration) order. Returns `[]` immediately with no declared rules, so it is
+      # a zero-cost no-op for plugins that do not use the DSL; a raise propagates to the runner's
+      # per-plugin isolation boundary.
       def node_rule_diagnostics(path:, scope:, root:)
         rules = self.class.node_rules
         return [] if rules.empty? || root.nil?
@@ -622,11 +546,10 @@ module Rigor
         diagnostics
       end
 
-      # ADR-37 slice 2 — the return type contributed by this plugin's {.dynamic_return} rules for a call, or
-      # nil. A rule fires only when `receiver_type`'s class equals or inherits from one of its declared
-      # `receivers:` AND is of that entry's kind (#701). First non-nil wins (declaration order). Failures
-      # isolate to nil. An {OptimisticReturn} answer is unwrapped to its type here; the engine reads the
-      # answer itself through {#dynamic_return_answer}.
+      # ADR-37 slice 2 — the return type contributed by this plugin's {.dynamic_return} rules for a
+      # call, or nil. First non-nil wins (declaration order); failures isolate to nil. An
+      # {OptimisticReturn} answer is unwrapped here; the engine reads the answer itself through
+      # {#dynamic_return_answer}.
       def dynamic_return_type(call_node:, scope:, receiver_type:)
         OptimisticReturn.unwrap(
           dynamic_return_answer(call_node: call_node, scope: scope, receiver_type: receiver_type)
@@ -659,11 +582,9 @@ module Rigor
         nil
       end
 
-      # Issue #3597 — whether one of this plugin's {.dynamic_return} rules admits the call by its gate alone: the
-      # method name, the file, and the receiver class and kind. No rule body runs, so the answer does not depend on
-      # what a body reads off the node. A caller that holds no `Prism::CallNode` for the call (an interface member
-      # `call.argument-type-mismatch` asks about) reads true as "this plugin may answer the method", because most
-      # bodies decline any other node. A gate that raises admits the call.
+      # Issue #3597 — whether one of this plugin's {.dynamic_return} rules admits the call by its gate
+      # alone (method name, file, receiver class and kind); no rule body runs. A gate that raises admits the
+      # call.
       def dynamic_return_admits?(call_node:, scope:, receiver_type:)
         rules = self.class.dynamic_returns
         return false if rules.empty? || receiver_type.nil?
@@ -675,8 +596,7 @@ module Rigor
       end
 
       # ADR-37 slice 2 — the post-return narrowing facts contributed by this plugin's {.narrowing_facts}
-      # rules for a call. The engine calls this from `StatementEvaluator`; a rule fires only when
-      # `call_node.name` is one of its declared `methods:`. Failures isolate to [].
+      # rules for a call; failures isolate to [].
       def narrowing_facts_for(call_node:, scope:)
         rules = self.class.narrowing_facts_rules
         return [] if rules.empty? || !call_node.respond_to?(:name)
@@ -695,37 +615,25 @@ module Rigor
       end
 
       # ADR-113 WD4 (#1082) — enumerates the members this plugin synthesizes on `class_name`, for the
-      # `rigor lens` declaration map. A `dynamic_return` rule answers a TYPE for one call site at a time;
-      # nothing on that path can say "`User` has `email`, `name`, …", which is the fact grep can never
-      # find on a DSL-generated member. This hook is that per-class enumeration.
+      # `rigor lens` declaration map. Returns an `Array` of `{name:, kind:, type:}` Hashes: `name` as a
+      # caller spells it; `kind` grouping same-shaped members (`:column_reader`) that the lens collapses
+      # into one line; `type` the `Rigor::Type` committed to for the member itself, or nil. A claimed but
+      # deliberately dynamic member carries `Rigor::Type::Combinator.untyped` — the explicit `Dynamic[top]`
+      # answer, distinct from nil's "no answer".
       #
-      # Returns an `Array` of `{name:, kind:, type:}` Hashes. `name` is the member name as a caller spells
-      # it (String); `kind` is a Symbol grouping same-shaped members (`:column_reader`) — the lens
-      # collapses a group into one line; `type` is the `Rigor::Type` the plugin commits to for the member
-      # itself, or nil where it does not commit to one. It is the member-level answer, not the best a
-      # typed call site can do: a plugin that narrows `user.name` to `String` on a written receiver but
-      # declines to type the bare `name` read reports `Dynamic[top]` here. A member the plugin claims
-      # but deliberately leaves dynamic carries `Rigor::Type::Combinator.untyped` — the explicit
-      # `Dynamic[top]` answer, distinct from nil's "no answer".
-      #
-      # The hook is off the `check` hot path (ADR-52): `rigor lens` invokes it, `check` never does. It may
-      # read state `#prepare` built. The default returns `[]` — a plugin that synthesizes no enumerable
-      # members has nothing to declare.
+      # Off the `check` hot path (ADR-52): `rigor lens` invokes it, `check` never does. It may read state
+      # `#prepare` built. The default returns `[]`.
       def declared_members(class_name) # rubocop:disable Lint/UnusedMethodArgument
         []
       end
 
       # Builds a `Rigor::Analysis::Diagnostic` positioned at a Prism `node` for return from
-      # `#diagnostics_for_file`. Internalises the 1-based `line` / `start_column + 1` convention every plugin
-      # otherwise re-derives by hand, so authors pass the node and the message/severity/rule rather than
+      # `#diagnostics_for_file`, so authors pass the node and the message/severity/rule rather than
       # unpacking `node.location`.
       #
-      # `source_family` is intentionally NOT accepted — the runner stamps `plugin.<manifest.id>` on every
-      # returned diagnostic (ADR-7 § "Slice 5-B"), so any value set here would be overwritten.
-      # Pass `location:` (a Prism location) to point the diagnostic at a sub-location of `node` rather than
-      # `node.location` — typically `node.message_loc` so a matcher / method-name diagnostic points at the
-      # name, not the receiver-spanning whole call. A `nil` `location:` falls back to `node.location`, so
-      # `location: node.message_loc` reproduces the common `message_loc || location` idiom.
+      # `source_family` is intentionally NOT accepted — the runner stamps `plugin.<manifest.id>` (ADR-7 §
+      # "Slice 5-B"). Pass `location:` to point at a sub-location of `node` (typically `node.message_loc`
+      # so the diagnostic points at the name, not the whole call); `nil` falls back to `node.location`.
       def diagnostic(node, path:, message:, severity: :error, rule: nil, location: nil)
         Analysis::Diagnostic.from_location(
           location || node.location,
@@ -734,12 +642,8 @@ module Rigor
       end
 
       # ADR-60 WD4 — maps a plugin's own violation objects to `Rigor::Analysis::Diagnostic`s through
-      # {#diagnostic}, absorbing the `violations.map { |v| diagnostic(node, …) }` block the node-rule plugins
-      # otherwise repeat. Each violation duck-types: `#message` (required); optional `#node` (the Prism node
-      # to position at — falls back to the `node:` argument, the common "all violations point at the same
-      # call" case), `#location` (a sub-location such as `node.message_loc`), `#severity` (defaults
-      # `:error`), and `#rule`. Returns an Array suitable for direct return from `#diagnostics_for_file` / a
-      # `node_rule` block.
+      # {#diagnostic}. Each violation duck-types `#message` (required) plus optional `#node` (falls back to
+      # the `node:` argument), `#location`, `#severity` (defaults `:error`), and `#rule`.
       def diagnostics_for(violations, path:, node: nil)
         Array(violations).map do |violation|
           target = (violation.node if violation.respond_to?(:node)) || node
@@ -755,10 +659,8 @@ module Rigor
       end
 
       # ADR-60 WD4 — reads a cross-plugin fact (ADR-9) published by another plugin's `#prepare` hook,
-      # memoised per `(plugin_id, name)` on this instance INCLUDING a nil result. The nil-inclusive memo
-      # retires the hand-rolled `@x_resolved` flag the discovery plugins carried to distinguish "fact not
-      # published" from "not yet read". `services.fact_store` is the only sanctioned cross-plugin channel; a
-      # fact no loaded producer published reads as nil.
+      # memoised per `(plugin_id, name)` INCLUDING a nil result. `services.fact_store` is the only
+      # sanctioned cross-plugin channel; a fact no loaded producer published reads as nil.
       def read_fact(plugin_id:, name:)
         key = [plugin_id.to_s, name.to_sym].freeze
         return @fact_cache[key] if @fact_cache.key?(key)
@@ -766,11 +668,9 @@ module Rigor
         @fact_cache[key] = services.fact_store.read(plugin_id: plugin_id.to_s, name: name.to_sym)
       end
 
-      # ADR-60 WD4 — runs a declared {.producer} through {#cache_for} and returns its value, memoised per
-      # `(id, params)` INCLUDING nil. A `StandardError` the producer raises (a malformed project file, an I/O
-      # failure) is rescued, recorded for {#producer_error}, and yields nil — so one bad project file
-      # degrades a plugin to silence rather than aborting the whole run. This is the `*_index_or_nil` shape
-      # the discovery plugins hand-rolled, named once.
+      # ADR-60 WD4 — runs a declared {.producer} through {#cache_for} and returns its value, memoised
+      # per `(id, params)` INCLUDING nil. A `StandardError` is rescued, recorded for {#producer_error}, and
+      # yields nil — one bad project file degrades a plugin to silence rather than aborting the run.
       def producer_value(id, params: {})
         key = [id.to_sym, params].freeze
         return @producer_value_cache[key] if @producer_value_cache.key?(key)
@@ -781,9 +681,8 @@ module Rigor
         @producer_value_cache[key] = nil
       end
 
-      # ADR-60 WD4 — the `StandardError` a prior {#producer_value} call rescued for `id`, or nil when it
-      # succeeded or was never called. Plugins surface it as a run-scoped `load-error` disclosure through
-      # {#disclose_once} (#1056) — a failed index is a fact about the run's inputs, not about a file.
+      # ADR-60 WD4 — the `StandardError` a prior {#producer_value} call rescued for `id`, or nil.
+      # Plugins surface it as a run-scoped `load-error` disclosure through {#disclose_once} (#1056).
       def producer_error(id)
         @producer_errors[id.to_sym]
       end
@@ -797,24 +696,15 @@ module Rigor
       #                   message: "rigor-activerecord: schema file `db/schema.rb` not found; …",
       #                   severity: :info, rule: "load-error")
       #
-      # Callable from any hook — `#prepare` (the usual place: the disclosure is a fact about the project,
-      # known before a single file is read), `#diagnostics_for_file`, or a `node_rule` block. It returns
-      # `nil` and emits NOTHING itself: the engine harvests the table after analysis, de-duplicates it by
-      # `(plugin id, key)` across the coordinator and every pool worker, and emits one row per surviving
-      # pair at `.rigor.yml:1:1` — the position every other run-level plugin row already uses (plugin load
-      # errors, `#prepare` raises, `plugin_trust.read-refused`).
+      # Callable from any hook — `#prepare` (the usual place), `#diagnostics_for_file`, or a `node_rule`
+      # block. Returns `nil` and emits NOTHING itself: the engine harvests the table after analysis,
+      # de-duplicates by `(plugin id, key)` across coordinator and pool workers, and emits one row per
+      # surviving pair at `.rigor.yml:1:1` — a disclosure has no source position to be right about, and that
+      # is where the user configured the input it is about.
       #
-      # That position is the point of the facility. The pre-#1051 idiom was an `@emitted` flag consulted from
-      # `#diagnostics_for_file`, which positions the row at whichever file the plugin instance happened to
-      # see first — per WORKER under `--workers N`, so the row was duplicated, and after #393 the file it
-      # landed on could be a template unit's `.erb` path, reading as a claim about a view. A disclosure has
-      # no source position to be right about; `.rigor.yml` is where the user configured the input it is
-      # about.
-      #
-      # `severity:` defaults to `:info`, the grade plugins use for "here is what I recognised"; pass
-      # `:warning` for "I could not run". `key` is any object with a stable `#to_s` (a Symbol reads best) and
-      # is never shown to the user — it is the de-duplication identity, so it must not interpolate anything
-      # that differs between workers.
+      # `severity:` defaults to `:info` ("here is what I recognised"); pass `:warning` for "I could not
+      # run". `key` is any object with a stable `#to_s` (a Symbol reads best), never shown to the user — it
+      # is the de-duplication identity, so it must not interpolate anything that differs between workers.
       def disclose_once(key, message:, severity: :info, rule: "load-error")
         id = key.to_s
         unless run_registration_taken?(id, batch: false)
@@ -827,31 +717,24 @@ module Rigor
       end
 
       # Issue #1060 — the POSITIONED sibling of {#disclose_once}: registers a whole batch of fully built
-      # diagnostics under `key`, emitted once per run however many plugin instances (fork-pool workers)
-      # register it. Each row keeps its own `path` / `line` / `column` — use this when a project-wide scan
-      # produces rows that are right about a position (a view template's line) but no single analysed file
-      # owns them, so returning them from `#diagnostics_for_file` would repeat them once per worker.
+      # diagnostics under `key`, emitted once per run however many workers register it. Each row keeps its
+      # own `path` / `line` / `column` — use this when a project-wide scan produces positioned rows no
+      # single analysed file owns.
       #
       #     emit_once(:view_diagnostics, scan_view_files(index))
       #
-      # The question that chooses between the two channels is whether the row has a position it could be
-      # right about: a notice about the run's inputs has none and goes through {#disclose_once}
-      # (`.rigor.yml:1:1`); a row naming a real file and line comes here and keeps it.
+      # The channel question is whether the row has a position it could be right about: a notice about the
+      # run's inputs has none ({#disclose_once}, `.rigor.yml:1:1`); a row naming a real file and line comes
+      # here and keeps it.
       #
-      # De-duplication is by `key` alone and the first registration wins: a later batch under the same key
-      # is dropped whole, on this instance or on any other instance in the run, never merged row by row.
-      # Every worker scans the same project, so a row-wise union could only add a worker's partial or
-      # divergent view. `key` shares one namespace per plugin with {#disclose_once} — the two channels are
-      # one registration table — but a key keeps the kind it was first registered as: repeating a key on the
-      # same channel is a no-op, and reusing it on the OTHER channel (either order) raises `ArgumentError`
-      # rather than silently dropping a genuine batch or disclosure.
+      # De-duplication is by `key` alone and the first registration wins — never merged row by row. `key`
+      # shares one namespace per plugin with {#disclose_once}, but a key keeps the kind it was first
+      # registered as: repeating it on the same channel is a no-op, reusing it on the OTHER channel raises
+      # `ArgumentError` rather than silently dropping a genuine batch or disclosure.
       #
       # Callable from `#prepare`, `#diagnostics_for_file`, or a `node_rule` block; returns `nil` and emits
-      # nothing itself. The engine stamps `source_family: "plugin.<id>"` exactly as it does for a per-file
-      # row, so the qualified rule and the position a baseline keys on are the ones `#diagnostics_for_file`
-      # would have produced. Each row is copied and frozen on registration so the batch rides the fork
-      # payload and the Ractor `:done` message unchanged; a non-{Rigor::Analysis::Diagnostic} element
-      # raises `ArgumentError`, which the engine reports as this plugin's `runtime-error`.
+      # nothing itself. Each row is copied and frozen on registration; a non-{Rigor::Analysis::Diagnostic}
+      # element raises `ArgumentError`, reported as this plugin's `runtime-error`.
       def emit_once(key, diagnostics)
         id = key.to_s
         unless run_registration_taken?(id, batch: true)
@@ -867,9 +750,8 @@ module Rigor
       end
 
       # Engine-facing reader for {#disclose_once} and {#emit_once}: this instance's registrations in
-      # registration order; a positioned batch is the record carrying `:diagnostics`. Plugin authors never
-      # call it — {Rigor::Analysis::Runner} and {Rigor::Analysis::WorkerSession} drain it, and the
-      # de-duplication across instances happens there.
+      # registration order. Plugin authors never call it — {Rigor::Analysis::Runner} and
+      # {Rigor::Analysis::WorkerSession} drain it, de-duplicating across instances there.
       def run_disclosure_records
         @run_disclosures.values
       end
@@ -886,10 +768,8 @@ module Rigor
       end
       private :run_registration_taken?
 
-      # Issue #2020 — hands every call, a repeat of a key already registered included, to the engine's per-file
-      # attribution ({Analysis::RunDisclosureCredit}), so an `--incremental` recheck can replay the row for a file
-      # it serves from cache. A repeat counts because a discloser memoises the input its notice is about and
-      # re-registers the notice from each file's hook. A batch registered empty adds nothing to replay.
+      # Issue #2020 — hands every call, repeats included, to the engine's per-file attribution
+      # ({Analysis::RunDisclosureCredit}), so an `--incremental` recheck can replay the row for a cached file.
       def attribute_run_registration(id)
         record = @run_disclosures[id]
         return if record.nil? || record[:diagnostics]&.empty?
@@ -1013,37 +893,24 @@ module Rigor
       def built_io_boundary = @io_boundary
       private :built_io_boundary
 
-      # ADR-7 § "Slice 6-A" / ADR-60 WD3 — returns a callable that performs a `Cache::Store#fetch_or_validate`
+      # ADR-7 § "Slice 6-A" / ADR-60 WD3 — returns a callable performing a `Cache::Store#fetch_or_validate`
       # round-trip for the named producer (the ADR-45 record-and-validate path). The entry is KEYED on the
-      # stable identity inputs — the plugin's `PluginEntry` template (id, version, config_hash) composed with
-      # the optional `descriptor:` extras — and stores, beside the value, a DEPENDENCY descriptor recorded
-      # AFTER the producer block ran: the {IoBoundary}'s post-compute read history plus the evaluated
-      # `watch:` {Cache::Descriptor::GlobEntry} rows. In-block reads are therefore always captured (the
-      # structural stale-cache hazard `fetch_or_compute`'s call-time snapshot carried); the next run
-      # re-validates the recorded dependencies by re-digest (`Descriptor#fresh?`) and recomputes when any
-      # changed. The producer id is auto-prefixed `plugin.<manifest.id>.` per ADR-7 § "Slice 6-C" so plugin
-      # caches stay sandboxed from built-in producers.
+      # stable identity inputs and stores, beside the value, a DEPENDENCY descriptor recorded AFTER the block
+      # ran — so in-block reads are always captured. The producer id is auto-prefixed
+      # `plugin.<manifest.id>.` (§ "Slice 6-C") so plugin caches stay sandboxed from built-in producers.
       #
       # #1558 — whichever way the value arrives, the boundary ends up holding every row of the producer's
-      # dependency descriptor. A hit ran no block and read nothing, so the served entry's stored rows are
-      # replayed into it ({IoBoundary#replay}); a miss read its inputs itself, and replaying the descriptor it
-      # just recorded adds the evaluated `watch:` rows, the only rows the block did not record. The boundary
-      # is per plugin and accumulates for the run, so the rows reach the ADR-45 run-result descriptor
-      # (`Runner#build_run_dependency_descriptor`) and the descriptor of every producer of this plugin
-      # computed after it, whether its block asked this one or it composes a value this one returned
-      # earlier. Without the replay a producer recomputed after a served one stored no row for the served
-      # value's inputs, and neither did the run: rigor-activerecord's `:model_index`, recomputed after a
-      # model edit while `:schema_table` hit, kept its stale columns after `db/schema.rb` changed.
+      # dependency descriptor: a hit replays the served entry's stored rows ({IoBoundary#replay}); a miss
+      # replays the just-recorded descriptor to add the evaluated `watch:` rows. Without the replay a producer
+      # recomputed after a served one stored no row for the served value's inputs — e.g.
+      # rigor-activerecord's `:model_index` kept stale columns after `db/schema.rb` changed.
       #
-      # When `services.cache_store` is `nil` (e.g. CLI `--no-cache`), the callable bypasses the cache and
-      # runs the producer block every time — same semantics as the v0.0.9 cache surface for built-in
-      # producers.
+      # With `services.cache_store` nil (e.g. CLI `--no-cache`), the callable bypasses the cache and runs
+      # the block every time.
       #
-      # `descriptor:` (optional) supplies extra `Cache::Descriptor` rows for IDENTITY inputs — gem-version
-      # `GemEntry` pins, `ConfigEntry` rows for external state — that compose into the cache KEY via
-      # `Cache::Descriptor.compose`; per-slot conflicts raise `Cache::Descriptor::Conflict` to make divergent
-      # inputs visible rather than silently shadowing. A key change is a miss, so the invalidation effect of
-      # the legacy `glob_descriptor`-as-`descriptor:` idiom is preserved unchanged.
+      # `descriptor:` (optional) supplies extra `Cache::Descriptor` rows for IDENTITY inputs (gem-version
+      # pins, `ConfigEntry` rows) composing into the cache KEY; per-slot conflicts raise
+      # `Cache::Descriptor::Conflict` rather than silently shadowing.
       def cache_for(producer_id, params: {}, descriptor: nil)
         producer = self.class.producers[producer_id.to_sym]
         unless producer
@@ -1080,11 +947,8 @@ module Rigor
       # invalidates on any content change, any addition (a newly-glob-matched file appears in the
       # descriptor), or any removal (the previously-matched file drops out).
       #
-      # ADR-60 WD3 made this **private**: the declared way for a discovery-style producer to cover its glob
-      # is `producer watch:` (one {Cache::Descriptor::GlobEntry} per glob in the record-and-validate
-      # dependency descriptor), not a hand-built descriptor composed into the cache *key*. The method
-      # survives only as the building block for the rare producer that needs `FileEntry` rows directly;
-      # plugin code calls `watch:`.
+      # ADR-60 WD3 made this **private**: a discovery-style producer covers its glob via `producer
+      # watch:`, not a hand-built descriptor composed into the cache *key*.
       #
       # @param roots — search roots (relative to the project root, or absolute paths)
       # @param patterns — glob suffixes matched under each root, the root read literally (#1956).

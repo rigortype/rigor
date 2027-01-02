@@ -1186,12 +1186,25 @@ RSpec.describe "sig/ provenance (ADR-107 G3)" do
     # `runtime: true` opts the #839 existence tiers in: the project index over `lib/`, then a require of `lib/` and
     # reflection over it (`spec/support/sig_source_index.rb`). Safe here and nowhere else in this file: the fixture
     # audits above write their own `lib/`, and requiring one would run it.
-    def self.sig_provenance_rows
-      @sig_provenance_rows ||= SigProvenanceAuditor.audit(root: SIG_PROVENANCE_ROOT, runtime: true)
-    end
+    #
+    # Anchor the cache in a closure-captured Hash so nested `describe`/`context` subclasses share one audit pass,
+    # and store any raised error so a crashing audit fails fast once instead of retrying on every corpus example.
+    # Under RSpec's default `defined` order the first corpus example carries the audit's time in binpacker.timings
+    # (reordering examples ahead of it warrants bumping CI's timing cache token). This also runs under
+    # `spec_helper.rb`'s default `:rbs_inline_autowire` off-stub so `rigor-rbs-inline` is not loaded into a shared
+    # worker's plugin registry.
+    audit_memo = {}
+    define_method(:sig_provenance_rows) do
+      unless audit_memo.key?(:value) || audit_memo.key?(:error)
+        begin
+          audit_memo[:value] = SigProvenanceAuditor.audit(root: SIG_PROVENANCE_ROOT, runtime: true)
+        rescue StandardError, LoadError, SyntaxError => e
+          audit_memo[:error] = e
+        end
+      end
+      raise audit_memo[:error] if audit_memo.key?(:error)
 
-    def sig_provenance_rows
-      self.class.sig_provenance_rows
+      audit_memo[:value]
     end
 
     it "reads a non-empty sig tree (guards the glob against a tree reshuffle)" do

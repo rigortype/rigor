@@ -206,6 +206,8 @@ module Rigor
         end
       end
 
+      # The `def` the self-call `call_node` runs on `class_name`, or nil when the tables hold none.
+      #
       # The chain fallback passes over an external entry rather than stopping at it: a `def` found past one only
       # keeps a reset unmarked, which reports no more than the reset did before #2039.
       def callee_def(call_node, class_name, scope)
@@ -291,7 +293,7 @@ module Rigor
       end
       private_class_method :read_callee, :read_body, :straight_line, :overwritten, :non_nil_targets,
                            :non_nil_target, :non_nil_value?,
-                           :may_leave?, :leaving_node?, :callee_def, :def_node, :collect, :self_call?, :nil_writes,
+                           :may_leave?, :leaving_node?, :def_node, :collect, :self_call?, :nil_writes,
                            :case_nil?, :logical_nil?, :multi_nil_writes,
                            :destructure_nil_writes,
                            :target_nil_write, :truthy_literal?, :last_value, :else_nil?

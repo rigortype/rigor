@@ -39,8 +39,7 @@ module Rigor
       # The classes whose instances may be a class or module object: a `self` of one of them may be the receiver of
       # `Foo.class_eval`, and an instance of one of them may be a `self` that is a class object.
       CLASS_OBJECT_CLASSES = Set["Class", "Module", "Object", "BasicObject"].freeze
-      private_constant :NON_RUNNING_NODES, :UNKNOWN_CODE_NODES, :PROC_CALL_NAMES, :SELF_REBINDING_BLOCK_CALLS,
-                       :CLASS_OBJECT_CLASSES
+      private_constant :UNKNOWN_CODE_NODES, :PROC_CALL_NAMES, :SELF_REBINDING_BLOCK_CALLS, :CLASS_OBJECT_CLASSES
 
       module_function
 

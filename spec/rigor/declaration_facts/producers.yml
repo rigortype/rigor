@@ -321,6 +321,11 @@ lib/rigor/inference/operand_effects.rb:
     Rigor::Inference::OperandEffects#collect_written: grandfathered
     Rigor::Inference::OperandEffects#effect?: grandfathered
     Rigor::Inference::OperandEffects#method_mutation?: 'issue #3163, whether a def under an operand''s block mutates an instance variable, class variable or global in place, so that the operand is threaded and the content floor reaches it; it stops at a class or module body by node class and derives no declaration context'
+lib/rigor/inference/operand_ivar_rewrites.rb:
+  computes: 'what the self-calls in a statement call''s operands are seen to write to self''s instance variables (#4501)'
+  producers:
+    Rigor::Inference::OperandIvarRewrites: NON_RUNNING_NODES lists a def and a class, module or singleton class body only as code that does not run on the callee's self (#4501); no declaration context is derived from them
+    Rigor::Inference::OperandIvarRewrites#read_writes: stops the write search at a def, class, module or singleton class body (#4501); the callee it reads comes from Scope#user_def_for or Scope#singleton_def_for, and it derives no declaration context
 lib/rigor/inference/optimistic_origin.rb:
   computes: 'the optimistic-read doubt of an expression (ADR-101, #3773 slice S2)'
   producers:

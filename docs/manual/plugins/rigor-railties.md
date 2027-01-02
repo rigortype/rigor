@@ -37,7 +37,7 @@ The `Rails.` reader typing requires no extra configuration. The effect
 contributions are active whenever `effects:` is enabled (they are
 inert only when the project sets `effects: false`). See
 [ADR-103](../../adr/103-effect-labels.md) for the effect model and
-[plugin.md](../../internal-spec/plugin.md) § Effect contributions for
+[plugin.md](../../internal-spec/plugin.md) § `Rigor::Plugin::Manifest` for
 the manifest surface.
 
 ## The `Rails.` singleton readers

@@ -35,8 +35,7 @@ away. Keep a constant only where a value needs *validation the merged
 default cannot express* (e.g. an allow-listed `severity` that must fall
 back when a user supplies a bad value).
 
-**Authority:** `docs/internal-spec/plugin.md` § "Declared config
-defaults — `config_schema` `{ kind:, default: }`".
+**Authority:** `docs/internal-spec/plugin.md` § "`Rigor::Plugin::Manifest`".
 
 ---
 
@@ -70,8 +69,7 @@ warning, which must fire exactly once per file (or run) even on a file
 with zero matching nodes. That cannot be a node rule; a per-class check
 can.
 
-**Authority:** `docs/internal-spec/plugin.md` §§ "Node-scoped rules —
-`node_rule`", "`node_file_context`".
+**Authority:** `docs/internal-spec/plugin.md` § "Node-Scoped Rules (`node_rule` / `node_file_context`)".
 
 ---
 
@@ -89,8 +87,7 @@ post-return narrowing facts. Rename any surviving `type_specifier` to
 The gate resolves after `#init` when passed a callable
 (`methods: -> { [@method_name] }`), so config-derived method names work.
 
-**Authority:** `docs/internal-spec/plugin.md` § "Return-type and
-narrowing contributions". `M` for the pure rename; `D` if you are adding
+**Authority:** `docs/internal-spec/plugin.md` § "Return-Type & Narrowing Hooks". `M` for the pure rename; `D` if you are adding
 a contribution the plugin did not have.
 
 ---
@@ -102,13 +99,13 @@ shape and is expected to be diagnostics-preserving.
 
 | Smell | Modern | Authority |
 | --- | --- | --- |
-| `Rigor::Analysis::Diagnostic.new(line:, column: loc.start_column + 1, …)` where a node exists | `#diagnostic(node, path:, message:, severity:, rule:)` (or `location: node.message_loc` for a sub-span) | plugin.md § "Positioning a diagnostic — `#diagnostic`" |
-| `violations.map { |v| diagnostic(node, message: v.message, …) }` | `#diagnostics_for(violations, path:, node:)` — duck-types `#message` / `#node` / `#severity` / `#rule` / `#location` | plugin.md § author helpers (ADR-60 WD4) |
-| A hand-rolled `levenshtein` / `closest_*` "did you mean" | `Rigor::Plugin::Base.suggest(name, candidates)` (`DidYouMean::SpellChecker`) — a **class** method, callable from an `Analyzer` too | plugin.md § "`Base.suggest`" |
-| `@table ||= cache_for(id).call` + a multi-`rescue` ladder + an `@load_error` ivar | `#producer_value(id, params:)` (memoised incl. nil) + `#producer_error(id)` (the rescued exception, for a tailored message) | plugin-cache-producers.md § "Invalidation contract" |
-| `@x_resolved` flag guarding `services.fact_store.read` | `#read_fact(plugin_id:, name:)` — nil-inclusive memo, retires the flag | plugin.md § author helpers (ADR-60 WD4) |
-| Hand-parsing a `Prism::SymbolNode#value` / string literal | `Rigor::Source::Literals` | plugin.md § "Extracting argument literals" |
-| A private reimplementation of a target library (own inflector, own pure helper) | Call the library's safe methods directly — `Plugin::Inflector` over real `ActiveSupport::Inflector` (ADR-39) | plugin.md § "Target-library invocation" |
+| `Rigor::Analysis::Diagnostic.new(line:, column: loc.start_column + 1, …)` where a node exists | `#diagnostic(node, path:, message:, severity:, rule:)` (or `location: node.message_loc` for a sub-span) | plugin.md § "Author Helpers" |
+| `violations.map { |v| diagnostic(node, message: v.message, …) }` | `#diagnostics_for(violations, path:, node:)` — duck-types `#message` / `#node` / `#severity` / `#rule` / `#location` | plugin.md § "Author Helpers" |
+| A hand-rolled `levenshtein` / `closest_*` "did you mean" | `Rigor::Plugin::Base.suggest(name, candidates)` (`DidYouMean::SpellChecker`) — a **class** method, callable from an `Analyzer` too | plugin.md § "Author Helpers" |
+| `@table ||= cache_for(id).call` + a multi-`rescue` ladder + an `@load_error` ivar | `#producer_value(id, params:)` (memoised incl. nil) + `#producer_error(id)` (the rescued exception, for a tailored message) | plugin.md § "Cache Producers" |
+| `@x_resolved` flag guarding `services.fact_store.read` | `#read_fact(plugin_id:, name:)` — nil-inclusive memo, retires the flag | plugin.md § "Author Helpers" |
+| Hand-parsing a `Prism::SymbolNode#value` / string literal | `Rigor::Source::Literals` | plugin.md § "Argument Literals — `Rigor::Source::Literals`" |
+| A private reimplementation of a target library (own inflector, own pure helper) | Call the library's safe methods directly — `Plugin::Inflector` over real `ActiveSupport::Inflector` (ADR-39) | plugin.md § "Target-Library Invocation" |
 
 **Note on tailored load-error messages:** `#producer_value` rescues
 every `StandardError` into `#producer_error`, so a plugin that wants
@@ -170,8 +167,7 @@ declare `watch:`.
 block runs, so there is nothing to prime. A producer that reads a *set*
 of files by glob declares `watch:` so file *additions* invalidate too.
 
-**Authority:** `docs/internal-spec/plugin-cache-producers.md` §§
-"Invalidation contract", "`producer(... watch:)`".
+**Authority:** `docs/internal-spec/plugin.md` § "Cache Producers".
 
 ---
 

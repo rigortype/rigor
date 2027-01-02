@@ -20,7 +20,7 @@ in § Consequences ("`internal-spec`'s other documents were not swept") was work
 ([#163](https://github.com/rigortype/rigor/issues/163); ledger:
 [`docs/notes/20260725-internal-spec-status-fidelity-sweep.md`](../notes/20260725-internal-spec-status-fidelity-sweep.md)).
 The *claimed-but-never-implemented* class recurred exactly once —
-[`implementation-expectations.md`](../internal-spec/implementation-expectations.md) § Engine surface,
+`implementation-expectations.md` (since retired into [`inference-engine.md`](../internal-spec/inference-engine.md)) § Engine surface,
 where the incomplete-inference result carrier and the *inference* half of capability roles both name
 surfaces absent from all of `lib/`. Three of the five findings were a class this ADR did not
 anticipate:
@@ -30,14 +30,14 @@ anticipate:
 "The merger lands in v0.1.0" (`flow-contribution.md`, written at v0.0.9 and still there at v0.3.0,
 four sections above the note that it shipped); "the substrate the v0.1.0 plugin API will be designed
 against" plus three extensions it never got (`reflection.md`); "nothing consumes it yet"
-(`plugin-trust.md`, false since the run-result cache started folding plugin boundary reads into the
+(`plugin-trust.md`, since merged into `plugin.md`; false since the run-result cache started folding plugin boundary reads into the
 run dependency descriptor). **Each was true the day it was written.** That is what separates this
 class from the founding-era stratum: no one misstated anything, and no author error is available to
 correct. The corpus simply has no mechanism that expires such a sentence, so the release date
 silently converts an accurate plan into a false claim — and WD4's gate cannot see it, because that
 gate reads the diagnostic-family table and WD1 leaves the prose body ungated.
 
-The inverse direction belongs to the same class: `plugin-trust.md` *under*-claimed what ships. WD4
+The inverse direction belongs to the same class: `plugin-trust.md` (since merged into `plugin.md`) *under*-claimed what ships. WD4
 already names this ("the marker expires"); this amendment records that an unmarked deferral rots the
 same way a marker does.
 
@@ -50,7 +50,7 @@ this gateable where the general prose body is not:
   about whether a clause is satisfied. That is the WD1 line, not an exception to it.
 - **A release line cannot expire.** `v0.4.x` / `v1` name a line, not a release, so a sentence about
   one stays true as the line grows. The corpus already uses that spelling for open work
-  (`plugin-cache-producers.md`), and the gate's remediation is to adopt it.
+  (`plugin-cache-producers.md`, since merged into `plugin.md`), and the gate's remediation is to adopt it.
 - **Past tense is never matched.** `landed` / `added` / `shipped` are how a corrected sentence
   reads; matching them would fight the fix.
 

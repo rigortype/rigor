@@ -202,4 +202,4 @@ The Steep-inspired list also flagged:
 - [ADR-5: Robustness principle](5-robustness-principle.md)
 - [ADR-7: v0.1.0 slice 4 – 6 working decisions](7-v0.1.0-slice-decisions.md)
 - [`docs/internal-spec/inference-engine.md`](../internal-spec/inference-engine.md)
-- [`docs/internal-spec/flow-contribution-merger.md`](../internal-spec/flow-contribution-merger.md)
+- [`docs/internal-spec/flow-contribution.md`](../internal-spec/flow-contribution.md)

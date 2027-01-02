@@ -47,7 +47,7 @@ Angle brackets hold a concrete value (`Constant<3>`); square brackets hold type 
 ## Quick reading paths
 
 - **Just want the mental model?** Read [overview.md](type-specification/overview.md), [value-lattice.md](type-specification/value-lattice.md), and [special-types.md](type-specification/special-types.md) in that order.
-- **Implementing inference?** Add [control-flow-analysis.md](type-specification/control-flow-analysis.md), [normalization.md](type-specification/normalization.md), [inference-budgets.md](type-specification/inference-budgets.md), and the analyzer-internal contracts in [`docs/internal-spec/`](internal-spec/README.md) — start with [implementation-expectations.md](internal-spec/implementation-expectations.md) and [internal-type-api.md](internal-spec/internal-type-api.md).
+- **Implementing inference?** Add [control-flow-analysis.md](type-specification/control-flow-analysis.md), [normalization.md](type-specification/normalization.md), [inference-budgets.md](type-specification/inference-budgets.md), and the analyzer-internal contracts in [`docs/internal-spec/`](internal-spec/README.md) — start with [inference-engine.md](internal-spec/inference-engine.md) and [internal-type-api.md](internal-spec/internal-type-api.md).
 - **Writing RBS or `RBS::Extended` payloads?** Read [rbs-compatible-types.md](type-specification/rbs-compatible-types.md) and [rbs-extended.md](type-specification/rbs-extended.md), then [rbs-erasure.md](type-specification/rbs-erasure.md) to see how they round-trip.
 - **Reviewing or extending the diagnostic surface?** Read [diagnostic-policy.md](type-specification/diagnostic-policy.md) alongside [type-operators.md](type-specification/type-operators.md).
 

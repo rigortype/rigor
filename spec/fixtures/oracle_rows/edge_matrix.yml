@@ -9,7 +9,8 @@
 # wrong answer is pinned `stale(#N)` to the issue that tracks its mechanism, and the slice that fixes #N flips the row
 # to `sound` (or to the `withheld` rule that gave the fact up) and repins its `dump`.
 #
-# `covers` is #3789's Covers list. `filed` holds issues filed from this matrix for a cell no Covers issue tracks. A
+# `covers` is #3789's Covers list. `filed` holds issues filed from this matrix for a cell no Covers issue tracks, and
+# open successors of a Covers issue. A
 # cell whose mechanism has neither is pinned to the umbrella, #3789.
 #
 # A storage spelling: `init` and `write` take the value with `%s` (`write` may hold none, and writes its own), `read`
@@ -30,7 +31,7 @@
 harness: edge-matrix
 covers: [1227, 2064, 2691, 2493, 2806, 2923, 3106, 3117, 3118, 1283, 3107, 2928, 2369, 1464, 2244, 1439, 1375,
   3343, 3704, 3778, 1497, 1458, 3122, 1372, 3147, 1501]
-filed: [3794]
+filed: [3794, 4303]
 storages:
   local: { init: "x = %s", write: "x = %s", read: "x" }
   ivar: { init: "@x_ID = %s", write: "@x_ID = %s", read: "@x_ID" }
@@ -49,11 +50,11 @@ edges:
     template: "I\nW\nR"
   rescue:
     kind: raise
-    issues: { ivar_set: 2806, global: 1464, "*": 2691 }
+    issues: { ivar_set: 4303, global: 1464, "*": 2691 }
     template: "I\nbegin\nW\nInteger('x')\nrescue ArgumentError\nR\nend"
   rescue_exiting_branch:
     kind: raise
-    issues: { ivar_set: 2806, global: 1464, "*": 2691 }
+    issues: { ivar_set: 4303, global: 1464, "*": 2691 }
     template: "I\nbegin\nif t\nW\nraise ArgumentError\nend\nrescue ArgumentError\nR\nend"
   rescue_in_block:
     kind: raise
@@ -61,7 +62,7 @@ edges:
     template: "I\nbegin\n[1].each do\nW\nraise ArgumentError\nend\nrescue ArgumentError\nR\nend"
   rescue_modifier:
     kind: raise
-    issues: { ivar_set: 2806, global: 1464, "*": 2691 }
+    issues: { ivar_set: 4303, global: 1464, "*": 2691 }
     template: "I\n(<W>; Integer('x')) rescue <R>"
   after_rescue:
     kind: join
@@ -94,7 +95,7 @@ edges:
     template: "I\ni = 0\nbegin\nR\nW\ni += 1\nend while i < 2"
   for:
     kind: back
-    issues: { "*": 3343 }
+    issues: { global: 1464, "*": 3789 }
     template: "I\nfor _i in [1, 2]\nR\nW\nend"
   loop_do:
     kind: back
@@ -167,8 +168,8 @@ rows:
   - { id: rescue_modifier/local, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: rescue_modifier/ivar, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   # The modifier threads its expression, but an operand only where a write node shows its effect, so the literal
-  # `instance_variable_set` writes past the raise sources until #4037 threads it (ADR-139 R2).
-  - { id: rescue_modifier/ivar_set, state: stale(#2806), dump: "\"a\"" }
+  # `instance_variable_set` writes past the raise sources until #4303 or #4037 threads it (ADR-139 R2).
+  - { id: rescue_modifier/ivar_set, state: stale(#4303), dump: "\"a\"" }
   - { id: rescue_modifier/cvar, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: rescue_modifier/global, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: rescue_modifier/slot, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
@@ -241,11 +242,11 @@ rows:
   - { id: for/local, state: sound, dump: "\"a\" | 2" }
   - { id: for/ivar, state: sound, dump: "\"a\" | 2" }
   - { id: for/ivar_set, state: withheld(repeating-ivar-set), dump: "\"a\" | 2 | Dynamic[top]" }
-  - { id: for/cvar, state: stale(#3343), dump: "\"a\"" }
-  - { id: for/global, state: stale(#3343), dump: "\"a\"" }
+  - { id: for/cvar, state: stale(#3789), dump: "\"a\"" }
+  - { id: for/global, state: stale(#1464), dump: "\"a\"" }
   - { id: for/slot, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }
   - { id: for/slot_op, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }
-  - { id: for/chain, state: stale(#3343), dump: "String" }
+  - { id: for/chain, state: stale(#3789), dump: "String" }
   - { id: loop_do/local, state: sound, dump: "\"a\" | 2" }
   - { id: loop_do/ivar, state: sound, dump: "\"a\" | 2" }
   - { id: loop_do/ivar_set, state: sound, dump: "\"a\" | 2" }

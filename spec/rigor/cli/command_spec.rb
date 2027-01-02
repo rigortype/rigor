@@ -64,7 +64,8 @@ RSpec.describe Rigor::CLI::Command do
         FileUtils.mkdir_p(File.join(dir, "lib"))
         File.write(File.join(dir, "lib/keep.rb"), "")
         File.write(File.join(dir, "lib/skip.rb"), "")
-        File.write(File.join(dir, ".rigor.yml"), "paths:\n  - lib\nexclude:\n  - lib/skip.rb\n")
+        File.write(File.join(dir, "lib/also_skip.rb"), "")
+        File.write(File.join(dir, ".rigor.yml"), "paths:\n  - lib\nexclude:\n  - lib/skip.rb\n  - lib/also_skip.rb\n")
         configuration = Rigor::Configuration.load(File.join(dir, ".rigor.yml"))
 
         paths = command.send(:collect_paths_reporting,

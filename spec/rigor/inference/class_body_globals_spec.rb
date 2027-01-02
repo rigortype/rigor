@@ -177,6 +177,13 @@ RSpec.describe Rigor::Inference::ClassBodyGlobals, type: :runner do
   end
 
   # No `def` table places the write in the block, so a method name reaches it nowhere; a proc's call may run it.
+  # Ruby prints 2 and 3.
+  it "leaves both globals one method writes untyped past a call of it, in a body or outside one" do
+    setup = "def both = ($a = 1; $b = 2)\n$a = nil\n$b = nil\n"
+    found = ["both", "class Foo; both; end"].map { |call| reports("#{setup}#{call}\np $a + 1\np $b + 1") }
+    expect(found).to eq([[], []])
+  end
+
   it "reaches a write in a block at the top level through a proc's call alone" do
     source = "$a = nil\n[1].each { $a = 1 } if ARGV.any?\n$a = nil\nblk = proc { 1 }\n%s\ndump_type($a)"
     { "class Foo; send(ARGV.join); end" => ["nil"], "class << blk; send(ARGV.join); end" => ["nil"],

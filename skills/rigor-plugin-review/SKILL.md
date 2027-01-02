@@ -51,7 +51,8 @@ rigor skill --full rigor-plugin-review
 ```
 
 If you already loaded this skill *via* `rigor skill` you have the current
-copy — just proceed. If `rigor` is not on `PATH`, this task needs it: run
+copy — just proceed. Inside a `rigor` checkout, prefix commands with
+`nix develop --command`. Elsewhere, if `rigor` is not on `PATH`, run
 **`rigor-next-steps`** to install Rigor first, then come back.
 
 ## When to use / not use
@@ -70,26 +71,32 @@ it lives in the rigor monorepo or in an external repo.
 
 ## Read the plugin — and read the contract
 
-Rigor is installed on disk, so both the plugin under review and the
-worked-example plugins are readable source:
+For bundled or example plugins, Rigor's installed tree makes them
+readable directly (for an external `rigor-<id>` gem, read its local
+repository per Phase 1):
 
 ```sh
 rigor plugin                    # every bundled + example plugin, with paths
-rigor plugin rigor-<id>         # a plugin's main source, inline
+rigor plugin rigor-<id>         # a bundled/example plugin's main source, inline
 rigor plugin --path rigor-<id>  # its directory, to browse
 ```
 
 The **authoritative** authoring surface — the one this review scores
-against — is the internal spec, not this file:
+against — is `docs/internal-spec/plugin.md` (read it on disk in a
+`rigor` checkout, or see [`plugin.md`](https://github.com/rigortype/rigor/blob/master/docs/internal-spec/plugin.md)
+on `master`), covering manifest, `node_rule` / `node_file_context`,
+`dynamic_return` / `narrowing_facts`, author helpers (`#diagnostic`,
+`#diagnostics_for`, `.suggest`, `#read_fact`), `config_schema`
+`{kind:, default:}`, `TrustPolicy` / `IoBoundary`, and `producer` /
+`#cache_for` / `#producer_value` / `#producer_error` (ADR-60 WD3
+record-and-validate).
 
-- [`docs/internal-spec/plugin.md`](https://github.com/rigortype/rigor/blob/master/docs/internal-spec/plugin.md)
-  — manifest, `node_rule` / `node_file_context`, `dynamic_return` /
-  `narrowing_facts`, author helpers (`#diagnostic`, `#diagnostics_for`,
-  `.suggest`, `#read_fact`), `config_schema` `{kind:, default:}`,
-  `TrustPolicy` / `IoBoundary`, and `producer` / `#cache_for` /
-  `#producer_value` / `#producer_error` (ADR-60 WD3 record-and-validate).
-
-When the checklist (`references/01-best-practices-checklist.md`) and the installed `rigor` contract disagree, **the installed `rigor` contract binds** (`plugin.md` on `master` reflects the latest development tree and may be ahead of an older installed release).
+When [`references/01-best-practices-checklist.md`](references/01-best-practices-checklist.md)
+and the installed `rigor` contract disagree, **the installed `rigor`
+contract binds** (`plugin.md` on `master` may be ahead of an older
+installed release; inspect the installed `Rigor::Plugin::Base` source
+or `rigor check` / `rigor plugins` behaviour when targeting an older
+gem).
 
 ## Procedure
 
@@ -144,13 +151,18 @@ step**:
 ### Phase 5 — Verify
 
 ```sh
+# external gem:
 rigor check <plugin>/lib        # ADR-43 contract self-check — must be clean
 rigor plugins --strict          # the plugin still loads
 rigor plugins --capabilities    # node-rule types / dynamic_return receivers look right
 bundle exec rspec …             # the oracle spec, still green
+
+# inside a rigor checkout (via nix develop --command):
+nix develop --command make check-plugins
+nix develop --command make verify-changed </dev/null
 ```
 
-Inside a **rigor checkout**, run `make check-plugins` (`rigor check` over `plugins/*/lib` + `examples/*/lib`) and `make verify-changed </dev/null` before pushing; land the change as its own commit(s) with the spec as the byte-identical gate.
+Inside a **rigor checkout**, land the change as its own commit(s) with the spec as the byte-identical gate.
 
 ## Output
 

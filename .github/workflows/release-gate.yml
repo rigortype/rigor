@@ -96,6 +96,11 @@ jobs:
           fi
           echo "Changed files since passing run $prev_sha:"
           printf '%s\n' "$changed"
+          if [ -z "$changed" ]; then
+            echo "No files changed since $prev_sha — skipping perf-bench and oss-sweep."
+            echo "run_heavy=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           skip_re='^(CHANGELOG\.md|README\.md|plugins/README\.md|changelog\.d/.*|approval-queue\.d/.*|docs/.*)$'
           non_docs=$(printf '%s\n' "$changed" | grep -vE "$skip_re" || true)
           if [ -n "$non_docs" ]; then
@@ -199,16 +204,27 @@ jobs:
     steps:
       - name: Summarise
         env:
+          CHANGES: ${{ needs.changes.result }}
+          RUN_HEAVY: ${{ needs.changes.outputs.run_heavy }}
           PERF: ${{ needs.perf-bench.result }}
           GEM: ${{ needs.gem-build.result }}
           SWEEP: ${{ needs.oss-sweep.result }}
         run: |
           echo "Release gate status (ADR-50 WD6):"
+          echo "  changes:    $CHANGES (run_heavy=${RUN_HEAVY:-unset})"
           echo "  perf-bench: $PERF  (HARD gate — calibrated baseline)"
           echo "  gem-build:  $GEM  (advisory)"
           echo "  oss-sweep:  $SWEEP  (advisory)"
-          if [ "$PERF" = "failure" ]; then
-            echo "FAILED: perf regression past tolerance band — see bench/thresholds.yml."
+          if [ "$CHANGES" != "success" ]; then
+            echo "FAILED: change detection did not succeed (result: $CHANGES)."
+            exit 1
+          fi
+          if [ "$PERF" = "skipped" ] && [ "$RUN_HEAVY" = "false" ]; then
+            echo "Gate passed (perf-bench skipped: no non-doc changes since last passing run)."
+            exit 0
+          fi
+          if [ "$PERF" != "success" ]; then
+            echo "FAILED: perf-bench did not succeed (result: $PERF)."
             exit 1
           fi
           echo "Gate passed."

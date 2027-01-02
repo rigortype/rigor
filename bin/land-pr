@@ -121,6 +121,7 @@ pr_fields() {
 # escalated review's line reads `Review report <k> (escalated…`. Only the last 100
 # comments are read, so a PR with more can undercount.
 report_heads='[.comments.nodes[].body | [split("\n")[0:6][] | select(test("^[#* ]*Review report [0-9]{1,2}([^0-9]|$)"))][0] | select(. != null)]'
+# Inspects up to the 100 most recently updated open PRs targeting master.
 release_prs_jq='([.releasePrs.nodes[]? | select(.headRefName | startswith("release/")) | "#\(.number) \(.headRefName)"] | join(", "))'
 info="$(gh api graphql -F n="$number" \
   -f query='query($n:Int!){repository(owner:"rigortype",name:"rigor"){releasePrs:pullRequests(states:OPEN,baseRefName:"master",first:100,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number headRefName}} pullRequest(number:$n){id isDraft state isMergeQueueEnabled isInMergeQueue baseRefName headRefOid headRefName comments(last:100){nodes{body}}}}}' \

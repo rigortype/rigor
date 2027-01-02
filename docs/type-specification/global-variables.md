@@ -34,7 +34,7 @@ A write to a global in the flow that reaches the read (`$g = v`, `$g ||= v`, `$g
 
 A `class`, `module` or `class <<` body runs where it is written, on the one table of globals, so the code after it reads each global as the body may have left it ([#4508](https://github.com/rigortype/rigor/issues/4508)):
 
-- A global that a statement of the body itself assigns MUST keep the binding the body ends with: `$g = nil; class Foo; $g = 5; end; $g + 1` is quiet, and `$g = 3; class Foo; $g = nil; end; $g + 1` reports.
+- A global that a statement of the body itself assigns MUST keep the binding the body ends with: `$g = nil; class Foo; $g = 5; end; $g + 1` is quiet, and `$g = 3; class Foo; $g = nil; end; $g + 1` reports. A later write in the body joins as it does outside a class, so a write in a block, which a flow binding does not take in ([#3794](https://github.com/rigortype/rigor/issues/3794)), leaves that binding as it is: `class Foo; $g = nil; [1].each { $g = 5 }; end; $g + 1` reports.
 - A global the body may have changed in any other way reads `Dynamic[top]`: a write under a condition, in a loop, a block, a nested body or a `rescue` clause, in a compound or multiple assignment; a mutating call or index store on the global or on an element read of it (`$h[:a] = 1`, `$list << 1`); or a call in the body that may reach a method that writes it (`class K; reset!; end`), by the rule below for a statement call.
 - Every other global MUST keep its binding and narrowing. A write in a `def` in the body runs when the method is called, and a call that reaches no writer (`attr_accessor :a`, `private`, `include Mod`) changes nothing.
 

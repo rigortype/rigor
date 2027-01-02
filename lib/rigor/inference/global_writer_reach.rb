@@ -48,7 +48,8 @@ module Rigor
       UNPLACED = Set[GlobalWriteCensus::UNPLACED].freeze
       # The classes whose `call` runs code the call does not name.
       PROC_CLASSES = Set["Proc", "Method"].freeze
-      private_constant :UNPLACED, :PROC_CLASSES
+      NONE = [].freeze
+      private_constant :UNPLACED, :PROC_CLASSES, :NONE
 
       module_function
 
@@ -72,12 +73,29 @@ module Rigor
         writers = writers(scope, name)
         # Asked first: a program's test files write many globals only in blocks, and the scan below is the dear part.
         return false if writers.empty? || (writers == UNPLACED && !runs_unseen_code?(node, scope))
-        return false unless GuardRebinding.may_rebind?(node, scope)
-        return true if runs_unseen_code?(node, scope) && unseen_writer?(writers, name, node, scope)
 
-        return true if writers.include?(nil) || unresolved_call?(node, scope)
+        !reached(node, [name], scope).empty?
+      end
 
-        Search.new(scope, writers).reaches?(node)
+      # Those of `names`, each a global some project method writes, that {.may_write?} answers true for. The node is
+      # scanned and searched once, however many names it is asked about.
+      def reached(node, names, scope)
+        return NONE unless GuardRebinding.may_rebind?(node, scope)
+
+        table = writer_table(scope)
+        unseen = runs_unseen_code?(node, scope)
+        unresolved = unresolved_call?(node, scope)
+        open = names.select do |name|
+          writers = table[name]
+          next false if writers == UNPLACED && !unseen
+
+          unresolved || writers.include?(nil) || (unseen && unseen_writer?(writers, name, node, scope))
+        end
+        return open if open.size == names.size
+
+        sought = names.reject { |name| open.include?(name) || table[name] == UNPLACED }
+        found = Search.new(scope, sought).reached(node)
+        open.empty? ? found : open + found
       end
 
       # Whether `node` holds a `yield` or a `super` of its own method, or runs or forwards a block it holds in a local.
@@ -165,9 +183,12 @@ module Rigor
 
       # `{ alias name => Set[the method names it stands for] }`: an `alias`, an `alias_method` or a `def_delegator`
       # with a literal alias name, from the same census.
-      def alias_table(scope) = census_tables(scope).last
+      def alias_table(scope) = census_tables(scope)[1]
 
-      # The two tables above, kept for the census objects they were built from.
+      # `{ method name => [the globals it writes] }`, the first table the other way round.
+      def written_table(scope) = census_tables(scope).last
+
+      # The three tables above, kept for the census objects they were built from.
       def census_tables(scope)
         census = scope.discovered_global_write_census
         pre_eval = scope.environment&.project_patched_methods&.write_census
@@ -190,6 +211,9 @@ module Rigor
             (tables[index][key] ||= Set.new) << value if index
           end
         end
+        written = {}
+        tables.first.each { |name, writers| writers.each { |writer| (written[writer] ||= []) << name } }
+        tables << written
         tables.each { |table| table.each_value(&:freeze).freeze }
       end
 
@@ -224,7 +248,7 @@ module Rigor
         index
       end
 
-      # A breadth-first search by method name from a node to a writer's name.
+      # A breadth-first search by method name from a node to the writers of some globals.
       class Search
         # The most `def` bodies one search reads before it answers that it reaches.
         DEF_BUDGET = 64
@@ -234,9 +258,12 @@ module Rigor
         class Reached < StandardError
         end
 
-        def initialize(scope, writers)
+        # `sought` holds the globals sought, each of which some method writes; the search empties it.
+        def initialize(scope, sought)
           @scope = scope
-          @writers = writers
+          @sought = sought
+          @found = NONE
+          @written = GlobalWriterReach.written_table(scope)
           @aliases = GlobalWriterReach.alias_table(scope)
           @recording = Analysis::DependencyRecorder.active?
           @seen = Set.new
@@ -244,7 +271,10 @@ module Rigor
           @read = 0
         end
 
-        def reaches?(node)
+        # The globals sought that `node` may reach a writer of.
+        def reached(node)
+          return @found if @sought.empty?
+
           scan(node)
           until @queue.empty?
             name = @queue.shift
@@ -252,9 +282,9 @@ module Rigor
             enqueue(:method_missing) if definitions.empty?
             definitions.each { |definition| read_def(definition) }
           end
-          false
+          @found
         rescue Reached
-          true
+          @found + @sought
         end
 
         private
@@ -309,7 +339,8 @@ module Rigor
         def enqueue(name)
           return if name.nil? || @seen.include?(name)
 
-          reached! if @writers.include?(name)
+          @written[name]&.each { |global| @found += [global] if @sought.delete(global) }
+          reached! if @sought.empty?
           @seen << name
           @queue << name
           # An alias runs the method it names.

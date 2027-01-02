@@ -2,8 +2,8 @@
 
 require "spec_helper"
 
-# Issue #4508 — a global written in a `class`, `module` or `class <<` body kept its earlier type after the body. Ruby
-# runs each program a quiet example holds without an error, and raises where an example reports `undefined`.
+# Issue #4508 — a global written in a `class`, `module` or `class <<` body kept its earlier type after the body. Each
+# example asserts what Rigor answers for a program; the rule is in docs/type-specification/global-variables.md.
 RSpec.describe Rigor::Inference::ClassBodyGlobals, type: :runner do
   def diagnostics(source)
     analyze(%(require "rigor/testing"\ninclude Rigor::Testing\n#{source})).diagnostics
@@ -42,6 +42,25 @@ RSpec.describe Rigor::Inference::ClassBodyGlobals, type: :runner do
 
   it "reports on a global the body sets to nil" do
     expect(reports("$x = 3\nclass Foo; $x = nil; end\n$x + 1")).to eq([[3, undefined]])
+  end
+
+  # `class self::X` in a block names nothing Rigor can name. Ruby prints 6.
+  it "binds a global assigned in an unnameable class in a block past the body" do
+    source = "$x = nil\nREG = [Class.new]\nREG.first.class_eval do\n  class self::X; $x = 5; end\n  p $x + 1\nend"
+    expect(reports(source)).to eq([])
+  end
+
+  # A loop's own pass may have left the value a condition past it reads, which the loop's mark says.
+  {
+    "`until` with a modifier" =>
+      ["$r = ARGV.size", "$r = 0; $r += 1 until $r >= 3", "puts 1 if $r >= 3"],
+    "`while`" => ["$r = ARGV.size", "$r = 0; while $r < 3; $r += 1; end", "puts 1 if $r < 3"],
+    "`while` with a modifier" => ["$r = ARGV.size", "$r = 1; $r *= 2 while $r < 50", "puts 1 if $r > 10"]
+  }.each do |form, (before, body, after)|
+    it "keeps the mark #{form} in the body leaves on a global, in a body around it too" do
+      expect(reports("#{before}\nclass Net; #{body}; end\n#{after}")).to eq([])
+      expect(reports("#{before}\nclass Out\nclass Net; #{body}; end\n#{after}\nend")).to eq([])
+    end
   end
 
   it "reads the value the body assigned after a call of a method that writes the global" do
@@ -147,6 +166,16 @@ RSpec.describe Rigor::Inference::ClassBodyGlobals, type: :runner do
     expect(dumps(source)).to eq([untyped])
   end
 
+  # `$d` is dumped first: a later `dump_type`, a call like any other, may run the stored proc.
+  it "answers for each global by itself, through one call and through several" do
+    source = "KEPT = proc { $d = 1 }\ndef set_a = $a = 5\ndef set_b = $b = set_a\n" \
+             "$a = nil\n$b = nil\n$c = nil\n$d = nil\ndef set_c = $c = 1\nclass Foo; %s; end\n" \
+             "dump_type($d)\ndump_type($a)\ndump_type($b)\ndump_type($c)"
+    { "set_a" => [untyped, untyped, "nil", "nil"], "set_b" => [untyped, untyped, untyped, "nil"],
+      "set_a; set_c" => [untyped, untyped, "nil", untyped], "send(ARGV.join)" => [untyped] * 4,
+      "$c.nil?" => %w[nil nil nil nil] }.each { |body, types| expect(dumps(format(source, body))).to eq(types) }
+  end
+
   it "follows a call in a nested body, and one on a receiver nothing types" do
     prologue = "def set_x = $x = 5\n$x = nil\n"
     ["class << self; puts set_x; end", "ARGV.frozen?.then { |a| UNKNOWN.run(a) }"].each do |body|
@@ -204,6 +233,7 @@ RSpec.describe Rigor::Inference::ClassBodyGlobals, type: :runner do
     it "keeps `$_` and `$~` across a body that writes them" do
       expect(reports("$_ = 'a'\nclass Foo; $_ = nil; end\n$_.upcase")).to eq([])
       expect(reports("$_ = nil\nclass Foo; $_ = 'b'; end\n$_.upcase")).to eq([[3, undefined]])
+      expect(reports("$_ = nil\nclass Foo; $_ << 'x'; end\n$_.upcase")).to eq([[3, undefined]])
       plain = dumps("$~ = nil\ndump_type($~)")
       expect(dumps("$~ = nil\nclass Foo; $~ = 'b'.match(/b/); end\ndump_type($~)")).to eq(plain)
     end

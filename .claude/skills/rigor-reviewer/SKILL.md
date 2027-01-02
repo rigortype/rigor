@@ -68,8 +68,9 @@ bullet under Set up, which no brief loosens.
   finding *introduced* or *pre-existing*, and reproduce a pre-existing one on the base commit, in a
   second detached worktree set up the same way and removed with the first. A
   pre-existing finding is not fixed in the PR, unless the change makes it reachable more often or it
-  falls within what the PR, or an issue it closes, sets out to fix. It is counted in the first line and listed under `Findings` as pre-existing like any other. One this PR
-  does not have to fix also goes on the `Scope expansion` line, where the coordinator routes it
+  falls within what the PR, or an issue it closes, sets out to fix. It is counted in
+  the first line and listed under `Findings` as pre-existing like any other. One this PR does not have
+  to fix also goes on the `Scope expansion` line, where the coordinator routes it
   (`docs/agents/parallel-lanes.md` step 9). Search the open issues for one that already tracks its
   mechanism and name it when one does.
 - **`Severe remaining`** is `yes` while the head has a severe finding this PR has to fix: one it

@@ -1,3 +1,0 @@
-- **[inference]** A call whose signature uses a type alias that expands to itself, such as `type spin[T] = spin[T]?`, no longer stops the analysis of its file with `internal analyzer error: SystemStackError`. ([#4550](https://github.com/rigortype/rigor/pull/4550))
-  - Such an alias is read as `untyped`, and so is an alias that reaches one without a class argument, tuple, record or proc between, such as `type c = Integer | a` for `type a = a?`.
-  - A recursive alias that does have one between, such as `type json = nil | String | Array[json]`, keeps its type.

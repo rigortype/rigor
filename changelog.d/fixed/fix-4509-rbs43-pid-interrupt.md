@@ -1,1 +1,0 @@
-- **[rbs]** With rbs 4.3, passing `io.pid` to `Process.detach`, doing arithmetic on a rescued error's `errno`, and passing `Thread.handle_interrupt` a mask held in a constant are no longer reported. ([#4514](https://github.com/rigortype/rigor/pull/4514))

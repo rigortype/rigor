@@ -181,7 +181,7 @@ Add `rigor effects check` after `rigor check` in [the Rigor CI job](11-ci.md):
 
 ```yaml
 # .github/workflows/rigor.yml
-      - run: gem install rigortype -v 0.5.1
+      - run: gem install rigortype -v 0.5.2
       - run: rigor check
       - run: rigor effects check
 ```

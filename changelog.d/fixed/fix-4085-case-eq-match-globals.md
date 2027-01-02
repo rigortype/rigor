@@ -1,2 +1,0 @@
-- **[inference]** An explicit `===` judged to run no match now leaves `$~` and `$1` untyped instead of `String?`, so a copy of `$1` after `lit === kind` is not reported as a possible nil receiver. ([#4124](https://github.com/rigortype/rigor/pull/4124))
-  - The receiver's inferred type decides; an untyped or `Object` receiver and a Regexp still forget, as does a `===` written inside a block.

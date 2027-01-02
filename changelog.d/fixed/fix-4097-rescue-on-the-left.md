@@ -1,1 +1,0 @@
-- **[inference]** A file is analysed again where a `begin` with a `rescue` clause stands on the left of `||` or `&&` and its value is known to be truthy: `z = (begin; [x]; rescue; [1]; end) || y` ended the file in an internal analyzer error, and nothing else in it was reported. ([#4484](https://github.com/rigortype/rigor/pull/4484))

@@ -14,6 +14,262 @@ Older release notes are archived under [`docs/`](docs/) when the leading version
 
 ## [Unreleased]
 
+## [0.5.2] - 2027-01-03
+
+v0.5.2 adds Ruby 4.1 as a supported host, with support for `prism` 2.x and current `rbs` releases. It also helps an AI agent find its way around a project with the new `rigor definition`, `rigor references` and `rigor symbols` commands and their MCP tools. The largest share of the work is false-positive fixes, mainly where a loop, block, callee or operand changes a value that Rigor went on reading as before, and where RBS signatures leave out or narrow what Ruby accepts. Other fixes keep analysis running on non-UTF-8 input and correct `rigor effects`, `rigor sig-gen` and command-line behaviour.
+
+> [!IMPORTANT]
+> This release changes [`docs/UPGRADE.md`](https://github.com/rigortype/rigor/blob/v0.5.2/docs/UPGRADE.md), the steps an existing user or agent takes when moving to it, and `rigor docs upgrade` prints the same page.
+
+### Added
+
+- **[rigor check]** `call.block-not-accepted` reports a block passed to a method whose `def` declares `&nil`, which Ruby 4.1 rejects with `ArgumentError` ([#4196](https://github.com/rigortype/rigor/pull/4196)).
+  - It is an `error` under every profile and fires for a project `def` with no signature, on an explicit-receiver call with a literal block or a block-pass of a Symbol or lambda literal. A class that defines one name both with and without `&nil` is silent for this rule and for `call.wrong-arity`.
+- **[rigor check]** `call.deprecated-string-crypt` reports deprecated `String#crypt` calls when `target_ruby` is explicitly set to 4.1 or later ([#4409](https://github.com/rigortype/rigor/pull/4409)).
+  - `RUBY_VERSION` guards and project-defined `crypt` overrides are respected.
+- **[rbs]** Ruby 4.1 core and stdlib APIs now resolve without false `call.undefined-method` diagnostics while `rbs` is older than 4.4.
+  - Core additions include `Dir.scan`, `Enumerator::Lazy#tap_each`, `GC::Profiler.configure`, `IO::Buffer#advance` and `#source`, `Ractor#alive?`, `Ractor`'s `timeout:` keywords and the `RubyVM::YJIT` compile-time limit methods ([#4404](https://github.com/rigortype/rigor/pull/4404)).
+  - The `openssl` additions are `OpenSSL::PKey::PKey#encapsulate`, `#decapsulate` and `OpenSSL::HPKE` ([#4405](https://github.com/rigortype/rigor/pull/4405)).
+  - `Thread::Monitor` is known, so `synchronize` is typed and typos on the class are reported ([#4402](https://github.com/rigortype/rigor/pull/4402)).
+  - `Array#index`, `#find_index` and `#rindex` take the `offset:` keyword on the value, block and enumerator forms ([#4407](https://github.com/rigortype/rigor/pull/4407)).
+  - `String#bit_put` and `String#bit_index` are no longer reported as undefined methods ([#4401](https://github.com/rigortype/rigor/pull/4401)).
+  - `AbstractMethodError` is declared, so its instances have that type and `rescue ScriptError` shadows a later `rescue AbstractMethodError` ([#4403](https://github.com/rigortype/rigor/pull/4403)).
+- **[cli]** New experimental `rigor definition`, `rigor references` and `rigor symbols` commands let an agent with no editor navigate a project.
+  - `rigor definition` prints the places that define a symbol (`Foo`, `Foo#bar`, `Foo.baz`) or the name at `FILE:LINE:COL` ([#4187](https://github.com/rigortype/rigor/pull/4187)).
+  - `rigor references` prints every place a project spells a method's name, grouped by what Rigor can say about it, and says what it cannot see ([#4203](https://github.com/rigortype/rigor/pull/4203)).
+  - `rigor symbols` lists the project classes, modules, constants and methods whose name contains a query, with file and line, and says what it cannot see ([#4216](https://github.com/rigortype/rigor/pull/4216)).
+- **[rigor mcp]** The MCP server gains `rigor_definition`, `rigor_references` and `rigor_symbols` tools that return the `navigation/v0` document of the matching command ([#4217](https://github.com/rigortype/rigor/pull/4217)).
+  - Repeated calls reuse the project world kept in memory ([#4223](https://github.com/rigortype/rigor/pull/4223), [#4371](https://github.com/rigortype/rigor/pull/4371)), and every call checks the files on disk so an edit is seen by the next one. A project with `dependencies.source_inference:` is built again on every call.
+- **[plugin contract]** Plugins can parse a project file for the configured `target_ruby` with the new `Rigor::Plugin::Base#parse_source` ([#4186](https://github.com/rigortype/rigor/pull/4186), [#4243](https://github.com/rigortype/rigor/pull/4243)).
+  - It returns the program node, or `nil` when the target Ruby rejects the file. Bundled plugins that skip files with syntax errors use it, so on `prism` 2.x they no longer skip a file whose only parse error Ruby 4.0 does not raise.
+- **[packaging]** Rigor now installs and runs on Ruby 4.1 as well as 4.0 ([#4349](https://github.com/rigortype/rigor/pull/4349)).
+  - The README, upgrade guide and `rigor-next-steps` skill describe how to pin Rigor on each ([#4410](https://github.com/rigortype/rigor/pull/4410)).
+  - Rigor no longer reports correct Ruby 4.1 code that uses the core methods Ruby 4.1.0 changed after its first preview ([#4349](https://github.com/rigortype/rigor/pull/4349)).
+- **[skills]** The new `rigor-navigate` skill has an AI agent read `rigor definition` and `rigor references` before it renames, removes or re-signs a method or class ([#4227](https://github.com/rigortype/rigor/pull/4227)).
+  - The manual gains a chapter on the three navigation commands.
+
+### Changed
+
+- **[inference]** A method-level RBS type variable nested in a generic parameter, as in `[T] (Array[T]) -> Array[T]`, is now bound from the argument instead of answering `Dynamic[top]` ([#4157](https://github.com/rigortype/rigor/pull/4157)).
+  - `Array#+` and `Array#|` over two arrays of the same element class therefore keep that class.
+  - A variable returned inside a `Hash`, or whose value is itself a container, keeps a `Dynamic[top]` arm beside the type the argument states.
+  - The variable stays `Dynamic[top]` when an argument states no element, or when the result would mix in a `nil` or a class other than the receiver's.
+- **[inference]** Constant folding now covers more calls on literal values.
+  - These are `Symbol#casecmp` and `#casecmp?`, `Float#div` and `#remainder`, `Complex#rationalize`, `Set#intersect?`, `String#lines(separator)`, `Range#overlap?` and `Range#count(x)` ([#4416](https://github.com/rigortype/rigor/pull/4416)).
+  - `NilClass#&`, `#|` and `#^` with a literal argument, and `Pathname#fnmatch` and `#fnmatch?` with a `String` pattern, also fold ([#4423](https://github.com/rigortype/rigor/pull/4423)).
+- **[effects]** `rigor effects` now sees a call on a local in a multiple assignment with no instance-variable target, such as `a, b = io.read, 1` ([#4430](https://github.com/rigortype/rigor/pull/4430)).
+  - A committed snapshot or an envelope may report new entries. `rigor check` also allocates slightly less, because it no longer types such a right-hand side twice.
+- **[rigor lsp]** The editor's references request now types only the methods that call the name, so more files are typed before its 2-second limit stops it ([#4331](https://github.com/rigortype/rigor/pull/4331)).
+  - A call whose receiver's type depends on a return from mutually recursive methods may change between resolved and unresolved. Specs written as RSpec blocks gain little, because their calls are not in a `def`.
+- **[packaging]** Rigor now runs on `prism` 2.x as well as 1.x, and is tested with `prism` 2.3 ([#4108](https://github.com/rigortype/rigor/pull/4108), [#4122](https://github.com/rigortype/rigor/pull/4122), [#4115](https://github.com/rigortype/rigor/pull/4115)).
+  - With `target_ruby: "4.1"`, Ruby 4.1's `&nil` parameter is read as declaring no block parameter, and `rigor sig-gen` gives such a method no block.
+  - On `prism` 2.x, Rigor reads Prism's own RBS for `Prism::ParseResult` and `Prism::StringQuery`, and switching between `prism` lines invalidates the analysis caches.
+  - On `prism` 2.x, some code that Ruby 3.4 and 4.0 run is reported as a syntax error and its file is not analysed, such as `x = foo "a" or raise "b"`, `x = not a`, `foo(not a)` or `def m = foo "a" and 1`. A bundle that keeps `prism` 1.x accepts these as before.
+  - Parentheses avoid these errors (`x = foo("a") or raise "b"`, `x = (not a)`). A constant write in the exception list of a method's `rescue` (`rescue E, X = 1`) is also rejected, and there the write has to move out of the clause.
+  - A regexp character class that opens with `]`, such as `/[]]/`, is no longer reported on `prism` 2.x, although Ruby 3.4 and 4.0 reject it.
+- **[packaging]** The Nix package now uses `rbs` 4.4.1 ([#4414](https://github.com/rigortype/rigor/pull/4414), [#4526](https://github.com/rigortype/rigor/pull/4526)).
+  - **Upgrade note:** `rbs` 4.4 declares `Monitor` as an alias, so with rbs 4.4 or later a project signature that reopens it has to say `class Thread::Monitor`. Rigor skips a file that says `class Monitor` and names it in a warning.
+- **[skills]** The `rigor-ask` skill now looks up definitions and callers for a question that plans no edit ([#4256](https://github.com/rigortype/rigor/pull/4256)).
+  - The `rigor-ask` skill now answers gem support from the loaded types as well as the plugins, and no longer installs Rigor just to answer a question ([#4256](https://github.com/rigortype/rigor/pull/4256)).
+  - It also says what to do about a false positive, and leaves writing a type to `rigor-type-oracle`.
+
+### Fixed
+
+- **[rigor check]** A global or class variable that a loop or `retry` assigns again is no longer reported on using the value it held before ([#4296](https://github.com/rigortype/rigor/pull/4296), [#4346](https://github.com/rigortype/rigor/pull/4346), [#4491](https://github.com/rigortype/rigor/pull/4491)).
+  - This covers variables a loop writes, such as `$n += 1`, values a `retry` brings back, and match globals such as `$1` that a later pass rebinds; the reports are withheld and the types unchanged, so some correct reports are lost too, and a suppression comment on a withheld report can draw `suppression.unused`.
+  - Some false reports remain, for example on what a method returns after a retried `begin`, or where only a called method writes the variable ([#4461](https://github.com/rigortype/rigor/issues/4461), [#4474](https://github.com/rigortype/rigor/issues/4474), [#3794](https://github.com/rigortype/rigor/issues/3794)).
+- **[rigor check]** A `redo` no longer makes a later condition in a loop, block or lambda read as always true or always false ([#4134](https://github.com/rigortype/rigor/pull/4134), [#4338](https://github.com/rigortype/rigor/pull/4338)).
+- **[rigor check]** Calls on a Hash or Array element no longer get false reports after the slot was written or mutated in a place Rigor did not follow ([#4502](https://github.com/rigortype/rigor/pull/4502), [#4484](https://github.com/rigortype/rigor/pull/4484), [#4353](https://github.com/rigortype/rigor/pull/4353)).
+  - For example, `h[:k] ||= [1]; h[:k] << "s"` no longer reports `h[:k].last.upcase` as undefined on `1`, and a condition on a slot is no longer called constant after the Hash was handed to other code.
+  - The inferred types do not change, so some correct reports on those slots are lost, and a `# rigor:disable` comment that silenced one may now be reported as unused.
+- **[rigor check]** A condition in an `ensure` clause is no longer reported as constant when the `begin` may have raised or jumped before changing the value ([#4350](https://github.com/rigortype/rigor/pull/4350)).
+  - The types are not corrected yet, and some true constant-condition reports on such values are lost ([#3106](https://github.com/rigortype/rigor/issues/3106)).
+- **[rigor check]** Code after an endless loop that has a `break` inside an `ensure` no longer reports `condition is always falsey` on correct code ([#4264](https://github.com/rigortype/rigor/pull/4264)).
+  - Every variable the loop writes now reads as untyped after it, so correct reports on those variables are lost as well.
+- **[rigor check]** A local first assigned inside a `while true`, `until false` or `readline` loop is no longer reported as possibly `nil` after it when every `break` is preceded by the assignment ([#4154](https://github.com/rigortype/rigor/pull/4154)).
+- **[rigor check]** A guarded `in` clause (`in pat if g`) no longer causes reports based on the value a variable held before the pattern bound it or the guard changed it ([#4327](https://github.com/rigortype/rigor/pull/4327)).
+  - A few rules, including `def.return-type-mismatch` and `call.wrong-arity`, can still read the earlier value.
+- **[rigor check]** A parenthesised or `begin` statement list used as an operand, argument or condition no longer reports on the `nil` or `false` a variable held before the list assigned it ([#4253](https://github.com/rigortype/rigor/pull/4253)).
+- **[rigor check]** A `begin` with `rescue` on the left of `||` or `&&` no longer ends analysis of the whole file with an internal analyzer error ([#4484](https://github.com/rigortype/rigor/pull/4484)).
+- **[rigor check]** An `Enumerator` is now accepted where a parameter declares `Enumerable[...]` and the element type fits, instead of reporting `call.argument-type-mismatch` ([#4527](https://github.com/rigortype/rigor/pull/4527)).
+  - `Enumerator::Lazy` is read the same way, and `Enumerator::Chain` is accepted where `Enumerator[...]` is expected.
+- **[rigor check]** A `case`, or an `elsif` chain testing one variable, without an `else` over an untyped value no longer reports the `nil` of matching no clause as a possible nil receiver ([#4214](https://github.com/rigortype/rigor/pull/4214)).
+  - The `nil` stays in the inferred type, and a clause that answers `nil`, or a value returned through another method, still reports.
+- **[rigor check]** A local holding a slice from 0 with a length of unknown type (`head = cols[0, rows.size]`) is usually no longer reported as a possible nil receiver ([#4370](https://github.com/rigortype/rigor/pull/4370)).
+  - The local keeps `nil` in its type, and a copy of it or a branch that may give it another value can still be reported.
+- **[rigor check]** `call.possible-nil-receiver` no longer reports a lookup by an array's element (`ops.each { |op| l = BOTH[op]; l.upcase }`) where the file shows that every element is a key ([#4271](https://github.com/rigortype/rigor/pull/4271)).
+  - `BOTH` must be a frozen Hash literal in the same file with a literal value for every element, and the array variable must only be stored with Symbol or Integer literal arrays and read.
+- **[rigor check]** `flow.always-truthy-condition` is no longer reported for a defensive predicate such as `.nil?` or `.empty?` written inside parentheses or under `!` / `not` ([#4352](https://github.com/rigortype/rigor/pull/4352)).
+- **[rigor check]** A variable written inside an attribute compound assignment's value, a constant's value, a regexp interpolation, a `when` splat or a `rescue` exception list no longer gets a false report afterwards, such as on `x + 1` after `x = nil; o.count += (x = 1)` ([#4503](https://github.com/rigortype/rigor/pull/4503)).
+  - Inferred types do not change, but some correct reports on such a variable or Hash or Array element are now lost, including wrong argument counts and a `raise` of a non-exception. A `# rigor:disable` comment for one may now be reported as unused.
+- **[rigor check]** A capture over a range, lambda, Regexp or number pattern (`case v in 1.. => n`) no longer draws reports that rest on the pattern's type, such as "undefined method `+' for 1.." ([#4382](https://github.com/rigortype/rigor/pull/4382)).
+  - The inferred type does not change, and some uses (a method returning the name, `call.wrong-arity`, a read above the pattern in a loop) still read the pattern's type. A `# rigor:disable` comment on a withheld report may now be reported as unused.
+- **[rigor check]** Folding a call on literal values no longer aborts, hangs or fails the run in several cases where the call itself does so in the running Ruby ([#4213](https://github.com/rigortype/rigor/pull/4213)).
+  - `Date#strftime` with huge field widths killed the process, and a huge shift count, slice length or `first(n)` ended the run with no report. Rounding to a huge digit count, or raising to a huge Rational or Complex power, ran for minutes.
+  - A `Date` moved by a fraction of a day, `Integer(Complex(3, 2))` and `Float(Complex(3, 2))` reported an internal error and dropped the file's other diagnostics.
+- **[rigor check]** Several kinds of valid input no longer stop the analysis of a file and drop its other diagnostics.
+  - A String literal with bytes invalid in its encoding, given as a name to `const_get`, `send`, `Struct.new` and similar calls, now reads as a computed name ([#4220](https://github.com/rigortype/rigor/pull/4220)).
+  - A parenthesised pattern in a hash pattern, such as `in { r: (Integer | String) }`, no longer reports an internal error where a method also changes an object through an alias ([#4220](https://github.com/rigortype/rigor/pull/4220)).
+  - Class names from files in different encodings no longer raise `Encoding::CompatibilityError` ([#4444](https://github.com/rigortype/rigor/pull/4444)).
+- **[rigor check]** A project whose `Gemfile.lock` locks `prism` or `rbs` on another major version than the copy Rigor runs on no longer gets `call.undefined-method` on correct calls into that gem's API ([#4114](https://github.com/rigortype/rigor/pull/4114)).
+  - Receivers in `Prism::*` or `RBS::*` are no longer checked for method existence, arity or argument types, while return types still come from Rigor's copy.
+  - A project class that inherits from or includes a class in that namespace is not reported for a missing method, and inherited signatures decide no arity or argument types. Its own declared methods stay checked.
+- **[rigor check]** `Gem::Package` and its Tar readers no longer report `call.undefined-method` for methods rbs 4.3.0 and 4.4.0 leave out of their declarations ([#4332](https://github.com/rigortype/rigor/pull/4332)).
+  - What those declarations leave out now reads `Dynamic[top]`, so `Gem::Package.open` no longer reads as `Kernel#open`.
+- **[rigor check]** `[]` on a `Data.define` or `Struct.new` class assigned to a constant is no longer reported as an undefined method ([#4434](https://github.com/rigortype/rigor/pull/4434)).
+- **[rigor check]** A `method(:name)` value is no longer reported as a mismatch where `Method` or `Object` is declared ([#4429](https://github.com/rigortype/rigor/pull/4429)).
+- **[rigor check]** `call.argument-type-mismatch` no longer reports an `Object` argument to an overloaded method whose parameter also takes an RBS interface, such as `path` in `File.read` on rbs 4.4 ([#4564](https://github.com/rigortype/rigor/pull/4564)).
+  - `String#tr`, `String#sub`, `Time.at`, `Dir.glob` and other methods taking `string`, `int` or `path` are quiet too. An overloaded method whose parameters are all written as classes still reports it.
+- **[rigor check]** An argument that no overload accepts is now reported when a method in the project's own signatures writes the parameter as an optional type, such as `Integer?` called with a String ([#4242](https://github.com/rigortype/rigor/pull/4242)).
+- **[rigor check]** Code that holds a class object in a local gets fewer false `nil` and argument type reports.
+  - A local that holds a class or `nil` is no longer reported as possibly `nil` after it was compared with a class, as in `return unless k == String; k.new` ([#4342](https://github.com/rigortype/rigor/pull/4342)).
+  - `call.argument-type-mismatch` no longer reports such a local after something else has read it, when the parameter refuses only some of its possible classes ([#4330](https://github.com/rigortype/rigor/pull/4330)).
+  - Some real mismatches on these calls, including on their other arguments, are no longer reported, and a `# rigor:disable` comment on one may now be reported as `suppression.unused`. A value tested through a reader or a constant is still reported ([#4358](https://github.com/rigortype/rigor/issues/4358)).
+- **[rigor check]** `call.possible-nil-receiver` no longer fires on several reads of a local taken from a `receiver[key]` slot that was filled with a value.
+  - After `||=` filled the slot, a write on the whole receiver that does not empty it keeps it non-`nil`, as in `h[:k] ||= 0; h.merge!({ z: 1 }); x = h[:k]` ([#4329](https://github.com/rigortype/rigor/pull/4329)).
+  - A plain store of a non-`nil` value counts too, as in `h[:k] = 1; x = h[:k]` on a `Hash` or `Array` ([#4443](https://github.com/rigortype/rigor/pull/4443)).
+  - Some reports on code that does raise go quiet, such as after `h.store(:k, nil)` or `a.fill(nil)`.
+- **[rigor check]** Cross-file discovery, the language server and the bundled plugins now parse project files for the configured `target_ruby`, as the per-file analysis does ([#4136](https://github.com/rigortype/rigor/pull/4136)).
+  - Before, with `target_ruby: "3.3"`, a method whose block calls a method named `it` could get another return type and draw false `call.undefined-method` reports. A plugin's cached catalog and synthesized RBS are recomputed once after this upgrade and whenever `target_ruby` changes.
+  - An incomplete constant path such as `Foo::.run` or `class ::` reports only its syntax error, not an internal analyzer error as well ([#4136](https://github.com/rigortype/rigor/pull/4136)).
+  - References in the editor look for mixin calls again after an edit to `target_ruby`, and the server no longer keeps scans of earlier file versions ([#4371](https://github.com/rigortype/rigor/pull/4371)).
+- **[inference]** `$~`, `$1` and the other match globals no longer cause false possible-`nil` or stale-value reports after code that cannot have matched, or may have matched again ([#4124](https://github.com/rigortype/rigor/pull/4124), [#4142](https://github.com/rigortype/rigor/pull/4142), [#4322](https://github.com/rigortype/rigor/pull/4322), [#4359](https://github.com/rigortype/rigor/pull/4359)).
+  - A `===`, `=~`, `!~` or `when` judged to run no match now leaves the globals untyped instead of `String?`. Where a block's only possible matches cannot run, the globals still read `String?`, but reports resting on a copy of one are withheld.
+  - After an `in` clause or `=>` pattern that may hold a Regexp, reports about an earlier match are withheld.
+- **[inference]** A method's type variable that shares its name with a class type parameter is no longer confused with it ([#4129](https://github.com/rigortype/rigor/pull/4129), [#4153](https://github.com/rigortype/rigor/pull/4153)).
+  - This fixes false `undefined method` reports from `group_by` on a generic `Hash` subclass such as `ActiveSupport::HashWithIndifferentAccess`, and overload selection that ignored the argument in a generic class.
+- **[inference]** A block parameter is no longer typed from the first of several overloads when an `untyped` argument could match any of them ([#3994](https://github.com/rigortype/rigor/pull/3994)).
+  - The parameter keeps a type only when all candidate overloads agree, and is otherwise untyped, so a `nil` test on it keeps both branches and may surface a `possible nil receiver` report. Some wrong bindings remain ([#2823](https://github.com/rigortype/rigor/issues/2823)).
+- **[inference]** An earlier overload that takes a union of tuple or record types no longer widens the result of a catch-all overload for an `Array`, `Hash` or `Object` argument ([#4236](https://github.com/rigortype/rigor/pull/4236)).
+- **[inference]** `Array(value)` now converts a Hash, a Range, a Set and other values with a `to_a` instead of wrapping them as one element, so `Array(counts).first.last` and `Array(1..3).first + 1` are no longer reported.
+  - A Hash answers an Array of `[key, value]` pairs, with literals in a pair widened to their class joined with `untyped`, and a union changes only its Hash arm ([#4542](https://github.com/rigortype/rigor/pull/4542)).
+  - A value whose class has a `to_a` in RBS answers that method's elements, and `Array(CONSTANT)` is no longer typed `[]` when a method mutates the constant ([#4559](https://github.com/rigortype/rigor/pull/4559)).
+  - A Hash subclass, a class with its own `to_a`, `to_ary` or `method_missing`, or with an ancestor that neither your project nor RBS declares, and a Hash whose `to_a` or `to_ary` your project redefines answer `Array[untyped]` ([#4542](https://github.com/rigortype/rigor/pull/4542), [#4559](https://github.com/rigortype/rigor/pull/4559)).
+- **[inference]** Variables and literal contents that a block, a `super`, a called method or an earlier `for` pass may have changed are no longer read at their old value, which reported false errors such as `undefined method … for nil`.
+  - A local or instance variable written by a block given to `super`, or by a lambda parameter default (`->(a = …)`), is no longer reported for the value it held before ([#4380](https://github.com/rigortype/rigor/pull/4380)).
+  - The same now holds past a `yield`, `super`, `blk.call`, `each(&blk)` or a call inside a literal or interpolation, for the locals, globals and instance variables those may change ([#4500](https://github.com/rigortype/rigor/pull/4500)).
+  - A literal's first contents are no longer read after a project method or an earlier `for` pass changed them, and a condition on a counter a `for` loop increments is no longer reported as always true or false ([#4498](https://github.com/rigortype/rigor/pull/4498)).
+  - An instance variable set to `nil` is no longer read as `nil` after a method called inside another call's receiver or arguments assigns it, as in `$stdout.puts(reset); @x.upcase` ([#4507](https://github.com/rigortype/rigor/pull/4507)).
+- **[inference]** A global variable written in a `class`, `module` or `class <<` body no longer keeps its earlier type after the body ([#4567](https://github.com/rigortype/rigor/pull/4567)).
+  - A plain assignment in the body now carries its value out, so a body that sets `$x = nil` is reported on after it, even where a later block writes another value ([#3794](https://github.com/rigortype/rigor/issues/3794)).
+  - A global the body may change in another way (under a condition, in a loop or block, through `||=`, by mutating its collection or through a call) is untyped afterwards, so a report on it may be lost.
+- **[inference]** Past an endless loop with a `break` the engine does not follow, every variable the loop writes now reads untyped, which silences a false `condition is always truthy` report ([#4270](https://github.com/rigortype/rigor/pull/4270)).
+  - Such a `break` is one in an operand position, or one the engine proves dead, whether a called method sets its stop flag or it really is dead (`break if false`).
+  - Correct reports that read such a variable's type after the loop are lost too, including `undefined method` on a counter past `break if chunk.nil?`.
+- **[inference]** A typed `Array` or `Set` instance variable that another method stores into now has untyped elements in the class's other methods, so correct code no longer reports `undefined method` ([#4197](https://github.com/rigortype/rigor/pull/4197)).
+  - After `@a = ARGV.dup` and `@a << 1`, other methods read `Array[untyped]` instead of `Array[String]`, and `rigor sig-gen` prints that for a method returning it. A store the element type already covers, or into an element type that lists values (`:add | :sub`), changes nothing.
+- **[inference]** A `define_method` callable now counts as writing the class's instance variables, so a sibling method reading one that only it writes is no longer reported as a possible nil receiver.
+  - This covers a literal argument such as `-> { }` or `proc { }`, thank you @zonuexe! ([#4173](https://github.com/rigortype/rigor/pull/4173))
+  - It also covers a call through an explicit receiver (`Box.define_method(:set, -> { @x = "a" })`) and `Kernel.lambda { }` ([#4175](https://github.com/rigortype/rigor/pull/4175)).
+- **[inference]** Guards and named-capture matches on the match globals now narrow them, so a copy of `$1` read where the match succeeded is no longer reported as a possible nil receiver.
+  - A guard on `$1` or a back-reference narrows it to `String`, although a match inside the guard still rebinds it; thank you @zonuexe! ([#4170](https://github.com/rigortype/rigor/pull/4170))
+  - A named-capture match (`/(?<name>a)(b)/ =~ s`) now sets `$~` and `$1` on both branches, so a call on `$~` where the match failed is now reported ([#4105](https://github.com/rigortype/rigor/pull/4105)).
+- **[inference]** `reject(&:nil?)`, `compact!` and `reject!(&:nil?)` now take `nil` out of an element type, so a call on a kept element no longer reports `call.possible-nil-receiver` ([#4551](https://github.com/rigortype/rigor/pull/4551)).
+  - The block forms (`reject { |x| x.nil? }`, `_1`, `it`) and Hash `reject` and `compact!` read the same, and a `nil` stored afterwards is part of the element type again.
+  - After an in-place call on what a method of a local answers (`a = box.items; a.compact!`), or on a copy, the element may read as untyped or its non-nil type, and calls on it report neither a possible `nil` nor a missing method.
+  - For `compact!` and `reject!`, a collection that the method also passes on or aliases reads as before, and a call on its element can still report a possible `nil`.
+- **[inference]** A test against `Object` or `BasicObject` (`is_a?`, `kind_of?`, `===`, `case`) on an untyped local no longer makes later calls report `undefined method`, a wrong number of arguments or an argument mismatch ([#4379](https://github.com/rigortype/rigor/pull/4379)).
+- **[inference]** `CSV.read`, `CSV.readlines`, `CSV.parse` and `CSV.parse_line` with `headers:` no longer read as arrays of strings, so table and row code after them is no longer reported ([#4323](https://github.com/rigortype/rigor/pull/4323)).
+  - Such a call, or one whose `headers:` cannot be read, now answers an untyped value, so nothing called on the result is reported, misspelt methods included. `CSV::Row#to_ary`, `#deconstruct` and `#deconstruct_keys` are now declared.
+- **[inference]** `any?` on an Array literal is no longer taken as always true when its elements may be `nil` or `false`, and a literal of only `nil` and `false` now counts as always false ([#4548](https://github.com/rigortype/rigor/pull/4548)).
+- **[inference]** A type alias that expands to itself, such as `type spin[T] = spin[T]?`, is now read as `untyped` instead of stopping the file's analysis with `SystemStackError` ([#4550](https://github.com/rigortype/rigor/pull/4550)).
+  - An alias that reaches one without a class argument, tuple, record or proc between is read the same way, while a recursive alias such as `type json = nil | String | Array[json]` keeps its type.
+- **[inference]** A `h[:k] ||= default` narrowing no longer outlives a write through an alias of `h`, a call that may write `h` or a mutator on the slot, so correct code no longer reports `flow.always-truthy-condition` there ([#4138](https://github.com/rigortype/rigor/pull/4138)).
+  - Such a slot now reads as `Dynamic[top]`, while `puts h`, `h.size` and `h.key?(:k)` keep the narrowing. After any other call that is handed `h`, a report about `h[:k]` is no longer made.
+- **[inference]** A condition on an element read such as `h[k]` assigned inside a `while` or `until` loop is in most cases no longer reported, since the read can miss ([#4354](https://github.com/rigortype/rigor/pull/4354)).
+- **[inference]** A global that a guard tested no longer keeps its old value past a call that may write it ([#4278](https://github.com/rigortype/rigor/pull/4278)).
+  - The global now reads the value it held joined with `untyped`, so a `nil` it could already hold is still reported.
+  - Some correct reports on such a global are no longer made, such as a comparison with a value no writer assigns ([#4284](https://github.com/rigortype/rigor/issues/4284)).
+- **[inference]** Testing a union of literals with `===`, `eql?`, `equal?`, a literal pattern or `in nil` now narrows it.
+  - A passed `===`, `eql?` or `equal?` against a literal narrows a local or instance variable, and a failed one narrows a local only ([#4300](https://github.com/rigortype/rigor/pull/4300)).
+  - A literal value pattern such as `in :add` or `expr in 1 | 2` narrows the same way, though some `case … in` and compound conditions are left as before ([#4383](https://github.com/rigortype/rigor/pull/4383)).
+  - `in nil` and `expr in nil` take `nil` out of a nilable value where the pattern does not match, as `when nil` does ([#4456](https://github.com/rigortype/rigor/pull/4456)).
+  - A `nil` that cannot occur is no longer reported, while a test or clause that now cannot pass or cannot fail may report `flow.always-truthy-condition` or `flow.unreachable-clause`.
+- **[inference]** An untyped local matched by a number Range in `when` or `===` is no longer reported for calling `times`, `even?` or another number method, or for the arguments it passes to one ([#4389](https://github.com/rigortype/rigor/pull/4389)).
+- **[inference]** A condition over `Range#size` is no longer reported as always true or false where the range may not count, as for `String`, `Date` or untyped ends ([#4328](https://github.com/rigortype/rigor/pull/4328)).
+- **[inference]** A `case/in` without `else` used as a value no longer includes a `nil` that Ruby never returns, where each arm is a simple expression over literals and captured names ([#4389](https://github.com/rigortype/rigor/pull/4389)).
+- **[inference]** A value that cannot be falsey no longer survives the falsey side of `&&`, a conditional or `return x if x`.
+  - This covers Float ranges, most Integer ranges, `Data` and `Struct` class objects and refinements such as `non-empty-string`, which removes false reports and can add true ones ([#4257](https://github.com/rigortype/rigor/pull/4257)).
+  - A safe-navigation predicate such as `x&.positive?` now keeps `nil` on its falsey side ([#4257](https://github.com/rigortype/rigor/pull/4257)).
+  - `def.return-type-mismatch` is no longer reported for a method ending on `x && y` when the only mismatch is a `Data` or `Struct` instance `x` that the expression never returns ([#4455](https://github.com/rigortype/rigor/pull/4455)).
+- **[inference]** Under rbs 4.3, `max_by` and `min_by` with a `Float` count and a block read the `Array` of elements again instead of `Dynamic[top]` ([#4237](https://github.com/rigortype/rigor/pull/4237)).
+- **[inference]** Assignments and in-place changes made inside call arguments are now reflected after the call.
+  - A variable written inside an argument of `yield` or `super` has its new type in later arguments and after the call, so `yield(s = 1); s.bit_length` is no longer reported ([#4481](https://github.com/rigortype/rigor/pull/4481)).
+  - An Array, Hash or String assigned inside a call's argument is no longer read with its literal contents afterwards, as in `foo(h = {}); h[:a].upcase` ([#4485](https://github.com/rigortype/rigor/pull/4485)).
+- **[rbs]** Rigor now runs correctly under rbs 4.3, which the gemspec already admits.
+  - A dangling type name that only a `def self.x:` signature mentions no longer fails its class's definition build, and a member that both `sig/` and inline RBS declare no longer drops the project to the plugin-less fallback ([#4109](https://github.com/rigortype/rigor/pull/4109)).
+  - A `MatchData` range or `(start, length)` slice reads `Array[String?]` as on rbs 4.2, keeping a possible `nil` only for a negative length or a start past the counted groups. `rigor sig-gen` again skips a name that a wildcard `@rbs use` may re-bind in a partial run ([#4109](https://github.com/rigortype/rigor/pull/4109)).
+  - Passing `io.pid` to `Process.detach`, doing arithmetic on a rescued error's `errno`, and passing `Thread.handle_interrupt` a mask held in a constant are no longer reported ([#4514](https://github.com/rigortype/rigor/pull/4514)).
+  - Arithmetic on `Thread.current.native_thread_id` is no longer reported as a possible `nil` receiver, also on later rbs versions ([#4541](https://github.com/rigortype/rigor/pull/4541)).
+- **[rbs]** With rbs 4.4 installed, Rigor no longer reports the correct code listed below.
+  - Passing or returning a `Monitor` where a signature says `Monitor` is no longer a type mismatch ([#4414](https://github.com/rigortype/rigor/pull/4414)).
+  - Methods that rbs 4.4 dropped or moved to Ruby 4.1 classes are no longer undefined: `IO::Buffer#free`, `#resize`, `#transfer` and the other memory methods, `ObjectSpace._id2ref`, `Socket.gethostbyname`, `.gethostbyaddr`, `TCPSocket.gethostbyname`, `Delegator.delegating_block` and `OpenSSL::SSL::SSLServer#timeout` ([#4414](https://github.com/rigortype/rigor/pull/4414)).
+  - `Proc#refined` answers the receiver's class again, and `IO::Buffer#bit_count` takes a `nil` offset or length ([#4194](https://github.com/rigortype/rigor/pull/4194)).
+  - A project that lists the `rigor-activesupport-core-ext` signatures under `signature_paths:` keeps `Time` typed, because Rigor no longer duplicates the Ruby 4.1 and `rfc3339` declarations that rbs ships ([#4190](https://github.com/rigortype/rigor/pull/4190)).
+- **[rbs]** After a guard such as `raise if x.is_a?(Mutex)`, a `String | Mutex` value is now a `String`, and the same holds for `Queue` and the other aliases of `Thread::` classes on every rbs version ([#4414](https://github.com/rigortype/rigor/pull/4414)).
+- **[rbs]** A `core_root:` whose core lacks `Range#%` no longer loses every diagnostic on `Range` ([#4194](https://github.com/rigortype/rigor/pull/4194)).
+- **[rbs]** On rbs 3.x, `lazy.eager` is no longer reported as an undefined method ([#4523](https://github.com/rigortype/rigor/pull/4523)).
+- **[rbs]** On rbs older than 4.4, calling a method of the argument's bounds on the result of `Range#clamp` with a range argument is no longer reported as undefined ([#4289](https://github.com/rigortype/rigor/pull/4289)).
+  - A `clamp` with a typed range argument no longer keeps an element type on those versions, so `r.clamp(2..5)` reads `Range[Dynamic[top]]`.
+- **[rbs]** Calls to the core and standard-library methods below, which rbs omits or declares too narrowly, are no longer reported.
+  - `CSV.open`, `table`, `filter`, `instance`, `generate_line`, `generate_lines` and `readlines` are now declared ([#4433](https://github.com/rigortype/rigor/pull/4433), [#4308](https://github.com/rigortype/rigor/issues/4308)).
+  - `RubyVM` methods, `Ractor#close`, `Method#box`, `Open3.popen2e`, the `Open3.pipeline` family and the longer argument lists of `InstructionSequence#to_binary`, `RubyVM::YJIT.runtime_stats` and `Addrinfo.getaddrinfo` are accepted. The arguments of `to_binary` and `runtime_stats`, and the fifth and sixth of `getaddrinfo`, are not type-checked ([#4326](https://github.com/rigortype/rigor/pull/4326)).
+  - `IO::Buffer#get_string` and `#clear` accept a `nil` offset or length, and `#hexdump` accepts arguments, which are not type-checked. `get_string` and `clear` also stop reporting some wrong arguments, such as a `bool` offset or a `String?` value ([#4302](https://github.com/rigortype/rigor/pull/4302)).
+  - `JSON::Fragment["{}"]` is no longer an undefined method, though the arguments and result of `[]` are not checked ([#4364](https://github.com/rigortype/rigor/pull/4364)).
+- **[rbs]** `minmax_by` without a block now answers an `Enumerator`, so `[1, 2].minmax_by.peek` is no longer reported as an undefined method ([#4096](https://github.com/rigortype/rigor/pull/4096)).
+- **[rbs]** `Errno::ENOENT.new` and the same call on every other class under `Errno` no longer report `call.wrong-arity` ([#4460](https://github.com/rigortype/rigor/pull/4460)).
+  - `new` with four or more arguments, which Ruby rejects, is no longer reported on these classes, while `SystemCallError.new` still needs one argument. With rbs older than 4.3, `Errno::ENOENT.new("message")` was also reported and no longer is.
+- **[rbs]** `IO.popen(env, cmd, mode, { … })` with a braced options Hash is no longer reported as a wrong-arity call, with or without a block ([#4553](https://github.com/rigortype/rigor/pull/4553)).
+- **[rbs]** A method declared to return `ActiveSupport::SafeBuffer` and ending in `html_safe` no longer reports `def.return-type-mismatch` where a signature declares that class under `String` ([#4552](https://github.com/rigortype/rigor/pull/4552)).
+  - `String#html_safe` still returns `String` where nothing declares the class.
+- **[rbs]** A plain `gem install rigortype` checks calls on `Prism` objects again, because Rigor now ships the RBS that Ruby's default `prism` gem leaves out ([#4538](https://github.com/rigortype/rigor/pull/4538)).
+  - Calls on `Prism` stay unchecked in a project that declares `Prism` itself, in a signature or in Ruby source, or that locks a `prism` from a different release line than Rigor's.
+  - The notice about inline RBS comments that are not read now also covers `# @extrbs`, and names the loaded `rbs` version and how to replace it.
+- **[rbs]** With rbs 4.3 or 4.4, `Time` and `IPAddr` keep their types in a project that installs activesupport's signatures through `rbs collection`, instead of reading untyped with a `rbs.coverage.definition-build-failed` warning ([#4532](https://github.com/rigortype/rigor/pull/4532)).
+  - For any method that both a gem's signature and rbs's core or stdlib declare, the class keeps both sets of overloads, the gem's first. An alias whose target the gem's declaration lacks takes any call and answers `untyped` unless rbs has the same alias, and a duplicate in your own `sig/` is still reported.
+- **[rbs]** A signature that gives a module a singleton self type (`module M : singleton(X)`) no longer aborts the run with a `NoMethodError` ([#4146](https://github.com/rigortype/rigor/pull/4146)).
+  - Where such a self type leads back to itself, the class reads `Dynamic[top]` and `rbs.coverage.definition-build-failed` names the chain ([#4348](https://github.com/rigortype/rigor/pull/4348)).
+- **[rbs]** `rbs.coverage.definition-build-failed` now blames a duplicate declaration only when RBS reports one ([#4301](https://github.com/rigortype/rigor/pull/4301)).
+  - For other failures, such as an ancestor cycle or a missing mixin, the diagnostic quotes RBS's message and points at `rbs validate`.
+  - **Upgrade note:** the diagnostic's wording changed, so regenerate a `--match-mode=message` baseline entry for it; the default rule-mode baseline is unaffected.
+- **[effects]** `rigor effects` no longer misses the effects of several kinds of calls, or reports a method as exhaustive when part of it was never evaluated.
+  - **Upgrade note:** after upgrading, `rigor effects check` exits 1 on a snapshot an older version wrote, with no change to your code. Run `rigor effects update`, review the diff, and commit the new snapshot.
+  - Calls in a `return` value, in `yield` and `super` arguments, in later parts of an interpolated string and in a splat are now followed, so a limit such as `%a{pure}` may report a call it missed ([#4469](https://github.com/rigortype/rigor/pull/4469)).
+  - A method holding a call Rigor never evaluated, such as one in a folded-away branch, now carries the cause `unevaluated-call` and may read `exhaustive: false` ([#4453](https://github.com/rigortype/rigor/pull/4453)).
+  - A call on a local keeps its effects when its value is written to an instance, class or global variable or a constant, as in `@a = file.read` ([#4442](https://github.com/rigortype/rigor/pull/4442)).
+- **[effects]** `rigor effects` no longer reports `writes-args` for a method that only mutates its own `*rest` Array or `**opts` Hash ([#4452](https://github.com/rigortype/rigor/pull/4452)).
+- **[cache]** Language-server hover and signature help keep their RBS documentation on a warm `.rigor/cache` under rbs 4.3 ([#4120](https://github.com/rigortype/rigor/pull/4120)).
+  - The cache format moves to version 5, so a cache written by an earlier build is rebuilt once.
+- **[cli]** `rigor coverage` now applies the configured `exclude:` patterns when it expands a directory, as `rigor check` does ([#4589](https://github.com/rigortype/rigor/pull/4589)).
+  - This covers the precision, `--protection` and `--protection --mutation` modes, and a `.rb` file named on the command line is still read.
+- **[cli]** More commands that read project source now report the same configuration error as `rigor check` for an unsupported `target_ruby`, instead of crashing or exiting 0.
+  - `annotate`, `trace`, `type-of`, `type-scan` and `coverage` no longer crash ([#4136](https://github.com/rigortype/rigor/pull/4136)).
+  - `rigor sig-gen`, `rigor unused`, `rigor check --coverage` and the MCP `rigor_sig_gen` tool no longer fail with an exception or internal error ([#4290](https://github.com/rigortype/rigor/pull/4290)).
+  - The `rigor effects` commands, `rigor baseline generate`, `regenerate`, `drift` and `prune`, and `rigor check --verify-incremental` now exit 1 and write nothing, where they exited 0 without reading a file ([#4290](https://github.com/rigortype/rigor/pull/4290)).
+- **[cli]** Names, literals and messages that are not UTF-8 text, as in a file with `coding: us-ascii` or a String literal with invalid bytes, no longer abort the commands and plugins below.
+  - Every output format writes such a message with the unreadable byte spelled `\xNN`, as do the JSON formats of the other commands, `rigor triage` and the file `rigor effects update` writes ([#4228](https://github.com/rigortype/rigor/pull/4228)).
+  - A declaration that would put such a name into an `.rbs` file is skipped as `sig.skipped.non-utf8-name`, and the rest is emitted ([#4228](https://github.com/rigortype/rigor/pull/4228)).
+  - A method that returns non-ASCII text from a file that is not UTF-8 is written as returning `String` or `Symbol`, not as a literal that `rigor check` rejects ([#4241](https://github.com/rigortype/rigor/pull/4241)).
+  - **Upgrade note:** remove a literal an earlier run wrote before you run `rigor sig-gen --write` again ([#4241](https://github.com/rigortype/rigor/pull/4241)).
+  - A Symbol literal with an escape, as in `:"a\n"`, is valued by the Symbol Ruby creates instead of its source spelling ([#4228](https://github.com/rigortype/rigor/pull/4228)).
+  - A literal with invalid bytes is read as a computed one and the plugin keeps its other results, and the rails-routes and shoulda-matchers plugins also report on names in a file that is not UTF-8 ([#4228](https://github.com/rigortype/rigor/pull/4228)).
+  - A name from a file that is not UTF-8 no longer aborts the plugin ([#4241](https://github.com/rigortype/rigor/pull/4241)).
+  - A Symbol literal with an escape, as in `"na\x6de": 1`, is read as the name Ruby creates ([#4241](https://github.com/rigortype/rigor/pull/4241)).
+  - A diagnostic prints a Symbol literal with a `\u` escape as the name Ruby creates, in a file that is not UTF-8 ([#4283](https://github.com/rigortype/rigor/pull/4283)).
+- **[rigor sig-gen]** `rigor sig-gen` no longer writes signatures that RBS cannot read or that `rigor check` rejects in the cases below.
+  - A String or Symbol literal, or a record key, is written the same in every locale, without the `\u{…}` escape RBS does not read ([#4286](https://github.com/rigortype/rigor/pull/4286)).
+  - A method that returns another project method's result is written with that method's declared return where the call's own result would be narrower. Such a method can get a wider return than before, or none where the wider value makes its own result unknown ([#4286](https://github.com/rigortype/rigor/pull/4286)).
+- **[rigor sig-gen]** A file listed directly in `paths:`, as in `paths: ["a.rb"]`, now gets its signature at `sig/a.rbs` instead of `sig/.rbs` ([#4241](https://github.com/rigortype/rigor/pull/4241)).
+- **[rigor sig-gen]** A path such as `./lib/a.rb` or `lib/../lib/a.rb` now gives the same signature file as `lib/a.rb` ([#4286](https://github.com/rigortype/rigor/pull/4286)).
+- **[rigor lsp]** `rigor-lsp-buffer-*.rb` files no longer stay in the temporary directory when the server exits while it publishes diagnostics ([#4283](https://github.com/rigortype/rigor/pull/4283)).
+- **[rigor mcp]** Some `rigor mcp` requests, such as the first `rigor_lens` or `rigor_coverage`, no longer take a minute or more longer after the server has compiled a large project ([#4235](https://github.com/rigortype/rigor/pull/4235), [#4225](https://github.com/rigortype/rigor/issues/4225)).
+  - `rigor mcp` and `rigor lsp` now enable YJIT with a 512 MiB memory limit instead of Ruby's default 128 MiB. `RIGOR_YJIT_MEM_SIZE=<MiB>` sets another limit.
+- **[plugin contract]** Forked pool children no longer share process-isolation worker pipes, so they no longer return wrong inflections or hang ([#4406](https://github.com/rigortype/rigor/pull/4406)).
+- **[plugins/rigor-rbs-inline]** A `Data.define` or `Struct.new` member that an `.rbs` file cannot hold, as in `Struct.new(:"a b")`, now leaves the class declared by name only, instead of stopping the run or losing every annotation of the file ([#4241](https://github.com/rigortype/rigor/pull/4241), [#4283](https://github.com/rigortype/rigor/pull/4283)).
+- **[plugins/rigor-rbs-inline]** The built-in reader now reads the annotations of a file that is not UTF-8 when its only non-ASCII text is prose in comments, where one such comment lost them all ([#4313](https://github.com/rigortype/rigor/pull/4313)).
+  - A file that holds an escape such as `\xE9` or `\1`, or uses `@rbs!`, `@rbs generic` or `@rbs inherits`, is read as before.
+- **[packaging]** The `ghcr.io/rigortype/rigor` container image now reads inline `# @rbs` comments, because it installs `rbs` 4.1 or newer instead of the 3.10 that Ruby 4.0 bundles ([#4543](https://github.com/rigortype/rigor/pull/4543)).
+
 ## [0.5.1] - 2026-12-22
 
 v0.5.1 is a false-positive release for control flow. Loops, `retry`, `rescue` clauses and branches that exit now carry the values Ruby gives a local, instance or class variable on each path, so fewer correct programs report a possible `nil` or an always-truthy condition. Values read from a lookup that can miss, regex match globals and named captures are typed closer to what Ruby returns, and `rigor unused` follows more `const_get`, alias and `extend` spellings before calling a constant unused. Other fixes cover `rigor sig-gen`, method visibility, `send` targets, effect rows and the command line.
@@ -299,6 +555,7 @@ v0.5.0 brings Rigor into the editor and keeps removing false positives from corr
 - **[cli]** `rigor docs` now prints a bundled page asked for by its file name, such as `rigor docs UPGRADE.md`, instead of saying it is not packaged ([#3713](https://github.com/rigortype/rigor/pull/3713)).
   - The `types`, `compatibility`, `skills/` and `plugins/` links that bundled pages print now point into the repository, and a root file no bundled page links, such as `CONTRIBUTING.md`, is reported as an unknown page.
 
-[Unreleased]: https://github.com/rigortype/rigor/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/rigortype/rigor/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/rigortype/rigor/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/rigortype/rigor/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/rigortype/rigor/compare/v0.4.9...v0.5.0

@@ -1,3 +1,0 @@
-- **[check]** `call.possible-nil-receiver` no longer fires on a local read from a `receiver[key]` slot after a store into it of a value whose type has no `nil`. ([#4443](https://github.com/rigortype/rigor/pull/4443))
-  - This covers `h[:k] = 1; x = h[:k]` and `h[:k], y = 1, 2` on a `Hash` or `Array`; no type changes, and a slot read in place, returned, assigned to an instance variable or read through an alias of the receiver reports as before.
-  - Some reports on code that does raise go quiet: after a plain store, `h.store(:k, nil)`, `h.merge!({ k: nil })` and `h.update(k: nil)` are no longer reported (as after `||=` already), nor is `a.fill(nil)`.

@@ -1,2 +1,0 @@
-- **[inference]** Past an endless loop with a `break` in an `ensure`, every variable the loop writes now reads untyped, which silences a `condition is always falsey` report on correct code. ([#4264](https://github.com/rigortype/rigor/pull/4264))
-  - A diagnostic that read such a variable's type after the loop is no longer reported, including a correct one.

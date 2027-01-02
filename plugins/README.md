@@ -3,7 +3,7 @@
 Forty-two entries targeting real Ruby gems, frameworks, and DSLs.
 Each keeps a self-contained layout (`lib/` + README + demo +
 integration spec), and the set **ships bundled inside the single
-`rigortype` gem** (v0.5.1) — you do not add them to your
+`rigortype` gem** (v0.5.2) — you do not add them to your
 project's `Gemfile`; you activate the ones you want through
 `.rigor.yml`'s `plugins:` list. Bundled plugins are **not**
 separately installable gems: the per-plugin gemspecs were dropped

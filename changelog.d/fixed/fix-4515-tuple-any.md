@@ -1,2 +1,0 @@
-- **[inference]** `any?` on an Array literal is no longer taken as always true when its elements may be `nil` or `false`, so a condition on `[name, email].any?` is not reported. ([#4548](https://github.com/rigortype/rigor/pull/4548))
-  - A literal of only `nil` and `false` now counts as always false.

@@ -1,1 +1,0 @@
-- **[rbs]** `IO.popen(env, cmd, mode, { … })` with a braced options Hash is accepted, with and without a block, no longer reported as a wrong-arity call. ([#4553](https://github.com/rigortype/rigor/pull/4553))

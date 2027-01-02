@@ -1,4 +1,0 @@
-- **[inference]** `Array(value)` now converts a Range, a Set and other values with a `to_a` instead of wrapping them as one element, so `Array(1..3).first + 1` is no longer reported. ([#4559](https://github.com/rigortype/rigor/pull/4559))
-  - A value whose class has a `to_a` in RBS answers that method's elements.
-  - A class with its own `to_a`, `to_ary` or `method_missing`, or with an ancestor that neither your project nor RBS declares, answers `Array[untyped]`.
-  - `Array(CONSTANT)` is no longer typed `[]` when a method mutates the constant.

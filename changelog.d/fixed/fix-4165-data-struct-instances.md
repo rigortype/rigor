@@ -1,1 +1,0 @@
-- **[engine]** `def.return-type-mismatch` is no longer reported for a method that ends on `x && y`, where `x` is a `Data` or `Struct` instance or `nil`, when the only mismatch is the instance, which is never the value of the expression ([#4165](https://github.com/rigortype/rigor/issues/4165)).

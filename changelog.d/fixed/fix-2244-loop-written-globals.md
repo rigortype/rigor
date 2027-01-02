@@ -1,4 +1,0 @@
-- **[inference]** A global or class variable that a loop writes (`$n = 0; while true; $n += 1; break $n if $n > 2; end`) no longer draws a report over its value from before the loop, in the loop or past it: undefined method, argument type, possible `nil`, wrong arity, a `raise` of a non-exception, division by zero, a returned `nil` and a constant condition. ([#4491](https://github.com/rigortype/rigor/pull/4491))
-  - The types are unchanged, and a true report on such a variable is withheld with the false ones, until a later write that certainly runs.
-  - A suppression comment on a report that is now withheld draws `suppression.unused` (info).
-  - A variable that only a method called in the loop writes still draws the report ([#4461](https://github.com/rigortype/rigor/issues/4461)), and so does a global read after a block that writes it ([#3794](https://github.com/rigortype/rigor/issues/3794)).

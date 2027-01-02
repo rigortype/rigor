@@ -1,1 +1,0 @@
-- **[types]** Class names from files in different encodings no longer stop the analysis of a file with `Encoding::CompatibilityError`. ([#4444](https://github.com/rigortype/rigor/pull/4444))

@@ -1,3 +1,0 @@
-- **[check]** A local that holds a class or `nil` is no longer reported as a possible `nil` receiver, or as an argument that may be `nil`, after it was compared with a class (`return unless k == String; k.new`). ([#4342](https://github.com/rigortype/rigor/pull/4342))
-  - `==`, `!=`, `equal?` and `eql?` count, with the local on the left and any class the project does not also assign as a constant on the right.
-  - The report stays where the local is written after the comparison, where a block that captures it writes it, and where the project redefines the method for `nil`.

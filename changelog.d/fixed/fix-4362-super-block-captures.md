@@ -1,2 +1,0 @@
-- **[inference]** A local or instance variable written by a block given to `super`, or by a parameter default of a lambda literal (`->(a = …)`), is no longer reported for the value it held before. ([#4380](https://github.com/rigortype/rigor/pull/4380))
-  - Neither a test of it nor a call on it is reported afterwards. The inferred type does not change.

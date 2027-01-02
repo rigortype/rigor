@@ -1,2 +1,0 @@
-- **[rigor lsp]** References in the editor now look for mixin calls again after an edit to `target_ruby`, instead of reading the scan made for the old version. ([#4371](https://github.com/rigortype/rigor/pull/4371))
-  - The server no longer keeps the scans of earlier versions of a file.

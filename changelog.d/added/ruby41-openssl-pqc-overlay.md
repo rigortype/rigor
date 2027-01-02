@@ -1,1 +1,0 @@
-- **[core overlays]** Add an `openssl` stdlib overlay declaring Ruby 4.1's `OpenSSL::PKey::PKey#encapsulate`, `#decapsulate`, and `OpenSSL::HPKE` on `rbs < 4.4`. ([#4405](https://github.com/rigortype/rigor/pull/4405))

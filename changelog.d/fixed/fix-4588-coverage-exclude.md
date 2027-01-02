@@ -1,1 +1,0 @@
-- **[coverage]** `rigor coverage` (precision, `--protection`, and `--protection --mutation` modes) now applies configured `exclude:` patterns relative to the config file's directory when expanding directories, matching `rigor check` (explicit `.rb` file arguments remain verbatim). ([#4589](https://github.com/rigortype/rigor/pull/4589))

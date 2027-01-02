@@ -19,8 +19,9 @@ cache:
 Each entry is keyed by a hash of everything its result depends on:
 
 - the **content** of the source and `.rbs` files that fed it,
-- the **gems** in play (name and locked version),
+- the **gems** in play (name and locked version), plus Rigor's own `rbs` and `prism` versions,
 - the active **plugins** (ID and version),
+- the **Ruby** running Rigor (so results cached on Ruby 4.0 are not served to Ruby 4.1),
 - the relevant **configuration** and **Rigor** itself (gem version, plus
   Rigor's own source hash when running from a git checkout).
 

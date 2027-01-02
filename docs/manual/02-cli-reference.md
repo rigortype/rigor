@@ -618,7 +618,8 @@ Checks:
 - **Configuration audit** — unresolved `signature_paths:`, unknown
   `libraries:`, inert `disable:` / `severity_overrides:` tokens.
 - **RBS environment health** — ensures the RBS class universe built
-  (non-zero classes).
+  (non-zero classes) and warns on quarantined signatures or dropped
+  inline-RBS sources.
 - **Plugin load errors** & **Plugin installation skew** — checks that
   configured plugins loaded from the same `rigortype` installation as
   the engine (skew is a warning).

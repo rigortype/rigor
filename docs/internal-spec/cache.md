@@ -156,7 +156,7 @@ Persistent per-project blob (`Marshal`, zlib-deflated at `Store::DEFLATE_LEVEL`)
 ### Two-Level Gating
 
 1. **Global fingerprint** (`IncrementalSnapshot.fingerprint(configuration:, roots:, explain:)`): SHA-256 over:
-   - Engine version + `SCHEMA`, `prism:` (`Prism::VERSION`, [#3562](https://github.com/rigortype/rigor/issues/3562)), `configuration.to_h` (omits `effects:` and `test_paths:`).
+   - Engine version + `SCHEMA`, `prism:` (`Prism::VERSION`, [#3562](https://github.com/rigortype/rigor/issues/3562)), `ruby:` (`Analysis::RunCacheKey.running_ruby`, `"#{RUBY_ENGINE} #{RUBY_VERSION}"`, [#4349](https://github.com/rigortype/rigor/pull/4349)), `configuration.to_h` (omits `effects:` and `test_paths:`).
    - Analysis `roots` (not expanded files).
    - Resolved lockfiles (`Analysis::RunCacheKey.resolved_lockfile_paths`, [#1532](https://github.com/rigortype/rigor/issues/1532)) and resolved non-disabled `dependencies.source_inference` gems ([#1814](https://github.com/rigortype/rigor/issues/1814)).
    - Project `.rbs` contents (`signature_paths` or `<root>/sig`), selected `core_root:` `.rbs` contents (`core:` part, [#2517](https://github.com/rigortype/rigor/issues/2517)), installed `rbs collection` gem directories and `.rbs` contents (`collection-sig:` via `RbsDescriptor.signature_file_digest`, [#3468](https://github.com/rigortype/rigor/issues/3468)).
@@ -182,7 +182,7 @@ Persistent per-project blob (`Marshal`, zlib-deflated at `Store::DEFLATE_LEVEL`)
 - Change detection uses the buffer's content digest against the snapshot's recorded digest (never the on-disk stat tuple).
 - Buffer-bearing sessions MUST NOT write the snapshot back, and decline if no reusable snapshot exists.
 
-### `Payload` (`SCHEMA = 60`)
+### `Payload` (`SCHEMA = 61`)
 
 ```
 Payload :: Data[
@@ -308,7 +308,7 @@ All other run-level rows (`synthesized-namespace`, `quarantined-signature`, `env
 
 ### Run-Result Key Roots & `analysis.incremental-run-diagnostics` ([ADR-45](../adr/45-unchanged-project-fast-path.md) WD2)
 
-- Plain `analysis.run-diagnostics` uses `RunCacheKey.with_roots` (preserves root order and exact spelling, [#1559](https://github.com/rigortype/rigor/issues/1559)).
+- Plain `analysis.run-diagnostics` uses `RunCacheKey.with_roots` (preserves root order and exact spelling, [#1559](https://github.com/rigortype/rigor/issues/1559)). `RunCacheKey.descriptor` keys on `RbsDescriptor.engine_gem_entries` (`rbs` and `prism`, [#4122](https://github.com/rigortype/rigor/pull/4122)), `config_entry("ruby", running_ruby)` ([#4349](https://github.com/rigortype/rigor/pull/4349)), resolved lockfiles, configuration, engine/schema/explain, and sorted paths.
 - `--incremental` writes `analysis.incremental-run-diagnostics` and serves null runs via `Analysis::IncrementalRunSlot.serve`:
   - **Key**: `RunCacheKey.descriptor` (no `template-units`, `explain: false`, `dependencies:` included) + `incremental.roots` (absolute, sorted via `IncrementalRunSlot::Target.normalize_roots`) + `incremental.effects` when effect collection is on (`.effects_entries`, [#3667](https://github.com/rigortype/rigor/issues/3667)).
   - **Value**: `IncrementalRunSlot::Entry(diagnostics, roots, baseline, pinned, reads, snapshot)` (`roots` `.as_written` must match; `snapshot` is `(size, mtime_ns, ctime_ns, inode)`).

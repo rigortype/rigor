@@ -71,7 +71,7 @@ RSpec.describe "tool/warm_cache_prime.rb" do
       .and output(/no Ruby files under empty/).to_stderr
   end
 
-  it "aborts when a miss fails to write on disk even if a stale entry exists or @memo hits" do
+  it "aborts when a miss fails to write on disk even if @memo hits" do
     store = Rigor::Cache::Store.new(root: File.join(root, "cache"))
     allow(store).to receive(:try_write_entry).and_return(false)
     descriptor = Rigor::Cache::Descriptor.new(

@@ -34,7 +34,7 @@ module WarmCachePrime
     configuration = Rigor::Configuration.load(config_path)
     targets = paths && !paths.empty? ? paths : configuration.paths
     store = Rigor::Cache::Store.new(root: configuration.cache_path, max_bytes: configuration.cache_max_bytes)
-    counts = prime(configuration, store, targets, out)
+    counts = prime(configuration, store, targets)
     out.puts("warm_cache_prime: #{PRODUCER} primed (#{counts[:hits]} hit(s), " \
              "#{counts[:misses]} miss(es), #{counts[:writes]} write(s))")
     0
@@ -42,7 +42,7 @@ module WarmCachePrime
 
   # Wraps the build in the same run-scoped file-digest and target-ruby contexts `Runner#run` installs so
   # `plugin.source_rbs_synthesizer` keys match the subsequent `rigor check` instead of leaving orphan entries.
-  def prime(configuration, store, targets, _out)
+  def prime(configuration, store, targets)
     Rigor::Cache::FileDigest.with_run(strict: configuration.cache_validation_strict?) do
       Rigor::Source::ProjectParse.with_target(configuration.target_ruby) do
         runner = Rigor::Analysis::Runner.new(configuration: configuration, cache_store: store)

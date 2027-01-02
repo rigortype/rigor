@@ -138,17 +138,14 @@ module Rigor
       # warm loop), then re-analyses each target file's mutants against its clean baseline. Defaults to the git-changed
       # `.rb` files; explicit paths override (and enable the whole-project opt-in, which is minutes).
       def run_mutation_protection(options)
-        explicit = collect_paths_reporting(@argv)
-        return CLI::EXIT_USAGE if explicit.nil?
+        with_configuration(options.fetch(:config)) do |configuration|
+          target_files = @argv.empty? ? changed_ruby_files : collect_paths_reporting(@argv, configuration:)
+          return CLI::EXIT_USAGE if target_files.nil?
+          return @argv.empty? ? no_changed_ruby_files : no_ruby_files_error(configuration) if target_files.empty?
 
-        target_files = explicit.empty? ? changed_ruby_files : explicit
-        if target_files.empty?
-          @out.puts("No changed Ruby files to measure — pass paths to measure explicitly.")
-          return 0
+          note_sampling(options)
+          measure_mutation(target_files, options, configuration)
         end
-
-        note_sampling(options)
-        with_configuration(options.fetch(:config)) { measure_mutation(target_files, options, it) }
       end
 
       def measure_mutation(target_files, options, configuration)

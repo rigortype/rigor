@@ -92,7 +92,7 @@ module Rigor
       # git-changed-files default and returns before this.
       def resolve_paths(configuration)
         args = @argv.empty? ? configuration.paths : @argv
-        collect_paths_reporting(args)
+        collect_paths_reporting(args, configuration: configuration)
       end
 
       def parse_options
@@ -259,6 +259,11 @@ module Rigor
         @err.puts("coverage: at least one path is required")
         @err.puts(USAGE)
         CLI::EXIT_USAGE
+      end
+
+      def no_changed_ruby_files
+        @out.puts("No changed Ruby files to measure — pass paths to measure explicitly.")
+        0
       end
 
       # #2206 — paths were named, or configured, but none holds a Ruby file. Said as such, not as "no path given".

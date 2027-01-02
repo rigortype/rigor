@@ -387,6 +387,58 @@ RSpec.describe Rigor::CLI::CoverageCommand do
     expect(out).to include("No changed Ruby files")
   end
 
+  # #4588 — `rigor coverage` must apply `exclude:` patterns relative to the config's directory across precision,
+  # Tier-1 protection, and Tier-2 mutation modes, matching `rigor check` (and keeping mutation's warm snapshot
+  # aligned with the files measured).
+  describe "configured exclude patterns (#4588)" do
+    before do
+      FileUtils.mkdir_p("lib")
+      File.write("lib/keep.rb", %(def greet\n  "hello".upcase\nend\n))
+      File.write("lib/skip.rb", "def skipped\n  1 + 2\nend\n")
+      File.write(".rigor.yml", "paths:\n  - lib\nexclude:\n  - lib/skip.rb\n")
+    end
+
+    it "skips excluded files in precision mode when expanding a directory" do
+      status, out, = run(["--format", "json", "lib"])
+
+      expect(status).to eq(0)
+      expect(JSON.parse(out).fetch("by_file").map { |f| f.fetch("file") }).to eq(["lib/keep.rb"])
+    end
+
+    it "skips excluded files in --protection mode when expanding a directory" do
+      status, out, = run(["--protection", "--format", "json", "lib"])
+
+      expect(status).to eq(0)
+      expect(JSON.parse(out).fetch("files").map { |f| f.fetch("path") }).to eq(["lib/keep.rb"])
+    end
+
+    it "skips excluded files in --protection --mutation mode when expanding a directory" do
+      status, out, err = run(["--protection", "--mutation", "--limit", "1", "--format", "json", "lib"])
+
+      expect(status).to eq(0)
+      expect(JSON.parse(out).fetch("files").map { |f| f.fetch("path") }).to eq(["lib/keep.rb"])
+      expect(err).to include("re-measured 1 file(s)")
+    end
+
+    it "keeps an excluded file passed explicitly" do
+      status, out, = run(["--format", "json", "lib/skip.rb"])
+
+      expect(status).to eq(0)
+      expect(JSON.parse(out).fetch("by_file").map { |f| f.fetch("file") }).to eq(["lib/skip.rb"])
+    end
+
+    it "does not fall back to git-changed files when an explicit directory is wholly excluded" do
+      system("git", "init", "--quiet", out: File::NULL, err: File::NULL)
+      File.write("lib/other.rb", "x = 1\n")
+      File.write(".rigor.yml", "paths:\n  - lib\nexclude:\n  - lib/**\n")
+
+      status, _out, err = run(["--protection", "--mutation", "lib"])
+
+      expect(status).to eq(Rigor::CLI::EXIT_USAGE)
+      expect(err).to include("coverage: no Ruby files under the given paths")
+    end
+  end
+
   describe "type-precision mode (the default)" do
     it "renders a precision report and exits 0 with no threshold" do
       File.write("greet.rb", %(def greet\n  "hello".upcase\nend\n))

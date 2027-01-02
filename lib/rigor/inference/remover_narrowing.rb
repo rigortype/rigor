@@ -100,15 +100,8 @@ module Rigor
       # Whether `selector` on a receiver of type `type` runs a core collection's own method.
       def core_call?(type, selector, scope)
         carriers?(type) && members_of(type).none? do |member|
-          class_name = carrier_name(member)
-          UnmodelledUse.project_definer?(scope, class_name, selector) ||
-            signed_outside_core?(scope, class_name, selector)
+          UnmodelledUse.project_definer?(scope, carrier_name(member), selector)
         end
-      end
-
-      # Whether only a signature outside Ruby's own declares `selector`.
-      def signed_outside_core?(scope, class_name, selector)
-        scope.environment&.rbs_loader&.instance_method_declared_outside_core?(class_name, selector)
       end
 
       # The closed `HashShape` `shape` without the key a literal `delete(:k)` names, or `nil` when the call is no such

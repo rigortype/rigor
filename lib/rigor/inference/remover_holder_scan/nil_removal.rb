@@ -19,12 +19,12 @@ module Rigor
       #   other filter. {RemoverHolderScan} counts any read inside a write's value or a pattern's subject; here the
       #   receiver of a core call that answers neither its receiver nor a holder of it (`n = list.size`), an Array a
       #   multiple assignment takes apart and the subject of a pattern that binds only parts of it do not count;
-      # - the local *owns* the collection ({.owned?}): every write binds it to a literal, a core constructor's answer,
-      #   or a new container a core collection's method answers. A local the other filters narrow counts too
-      #   ({RemoverHolderScan.unsafe_receiver?}): a parameter, or the answer of a call that reads no local
-      #   (`Src.new.items`). The `nil` is gone;
+      # - the local *owns* the collection ({.owned?}): every write binds it to a literal or a core constructor's answer.
+      #   A local the other filters narrow counts too ({RemoverHolderScan.unsafe_receiver?}): a parameter, or the answer
+      #   of a call that reads no local (`Src.new.items`). The `nil` is gone;
       # - anything else (`box.items`, `take(list)`) may have another name this body does not show, so the element is
-      #   left gradual ({RemoverNarrowing.narrow}).
+      #   left gradual ({RemoverNarrowing.narrow}). So is a copy (`list.dup`): it has one name, but a store the
+      #   element type does not read (`copy.fill { nil }`, #4561) would leave a test for `nil` folded.
       module NilRemoval
         CARRIERS = %w[Array Hash Set].freeze
         SELECTORS = CARRIERS.flat_map { |name| Effects::ObjectEffects::TABLE.selectors(name) }.uniq.freeze
@@ -39,8 +39,6 @@ module Rigor
           true => RESULTS.reject { |_, results| results.intersect?(%w[self self_block]) }.keys.to_set.freeze,
           false => RESULTS.reject { |_, results| results.intersect?(%w[self self_block holds_self]) }.keys.to_set.freeze
         }.freeze
-        # A call of these with no block may answer an Enumerator, on which no remover runs.
-        COPYING = RESULTS.select { |_, results| (results - %w[fresh fresh_parts holds_self]).empty? }.keys.to_set.freeze
         LOCAL_BINDS = [Prism::LocalVariableWriteNode, Prism::LocalVariableOrWriteNode,
                        Prism::LocalVariableAndWriteNode].freeze
         ELEMENT_PATTERNS = [Prism::ArrayPatternNode, Prism::FindPatternNode, Prism::HashPatternNode].freeze
@@ -50,7 +48,7 @@ module Rigor
           run_scoped: true, audit: "nil removal holders",
           reason: "keyed by the body node; the holders are a pure function of the body"
         )
-        private_constant :CARRIERS, :SELECTORS, :RESULTS, :RELEASING, :COPYING, :LOCAL_BINDS, :ELEMENT_PATTERNS, :CACHE
+        private_constant :CARRIERS, :SELECTORS, :RESULTS, :RELEASING, :LOCAL_BINDS, :ELEMENT_PATTERNS, :CACHE
 
         module_function
 
@@ -66,18 +64,9 @@ module Rigor
         def owned?(scope, name)
           holders = holders(scope)
           return false if holders.shared.include?(name)
-          return true if scope.construction_fact?(name, :own_container)
           return true if holders.literal.include?(name) && !holders.unproven.include?(name)
 
           !RemoverHolderScan.unsafe_receiver?(scope, name)
-        end
-
-        # Whether the write `node` binds its local to a new container of type `type` that may hold a `nil`: the call is
-        # Ruby's own, on a receiver typed as a core collection (a `Data` member may be named `values`).
-        def own_answer?(node, type, scope)
-          call = RemoverHolderScan.unparenthesised(node.value)
-          call.is_a?(Prism::CallNode) && new_container?(call) && nil_inside?(type) &&
-            RemoverNarrowing.core_call?(scope.type_of(call.receiver), call.name, scope)
         end
 
         # The {Collector} of the body `scope` runs, or nil when there is none or it reaches its locals reflectively.
@@ -107,22 +96,6 @@ module Rigor
 
         # Whether a core collection answers `call` with neither itself nor a holder of itself.
         def releases_receiver?(call) = RELEASING.fetch(ConstructionEscape.given_block?(call)).include?(call.name)
-
-        # Whether a core collection answers `call` with a new one, whatever members it shares.
-        def new_container?(call) = COPYING.include?(call.name)
-
-        # Whether a type argument, an element or a value of the collection `type` may be `nil`.
-        def nil_inside?(type)
-          RemoverNarrowing.members_of(type).any? do |member|
-            parts = case member
-                    when Type::Nominal then member.type_args
-                    when Type::Tuple then member.elements
-                    when Type::HashShape then member.pairs.values
-                    else []
-                    end
-            parts.any? { |part| Narrowing.narrow_non_nil(part) != part }
-          end
-        end
 
         # Whether `pattern` binds the value it matches whole. A local under an array, find or hash pattern binds a part.
         def binds_whole?(pattern)

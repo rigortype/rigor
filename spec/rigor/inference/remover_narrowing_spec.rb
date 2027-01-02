@@ -675,6 +675,8 @@ RSpec.describe "collection remover narrowing", type: :runner do
       "a literal after a nil" => "a = nil\na = [ms, \"b\"]",
       "a literal under a condition" => "a = ([ms, \"b\"] if gets)\nreturn if a.nil?",
       "a literal an operator write adds to" => "a = [ms]\na += [ms, \"b\"]",
+      "a literal an operator write adds an answer to" => "a = [ms]\na += s.mstrs",
+      "a literal beside an index write" => "a = [ms, \"b\"]\nh = {}\nh[:k] ||= 1\nh[:k] += 1",
       "a new container of a core collection" => "b = s.mstrs\na = b.map { |x| x }",
       "a new container in parentheses" => "a = (s.mstrs.map { |x| x })"
     }.each do |value, code|

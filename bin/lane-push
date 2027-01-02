@@ -28,7 +28,7 @@
 #
 # A gate failure that predates the branch (an issue already filed for it) is the
 # one case for --no-verify=<reason>; the reason is printed so the hand-back can
-# quote it. Run inside the Flake: `nix develop --command bin/lane-push`.
+# quote it. Run inside the Flake: `bin/dev bin/lane-push`.
 #
 # Usage: bin/lane-push [--no-verify=<reason>]
 

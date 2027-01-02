@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Run one command in the Flake's dev shell without evaluating the Flake each time.
+#
+#   bin/dev <command> [args...]
+#
+# It gives the command the environment `nix develop --command` gives it. The difference is cost:
+# `nix develop` copies the whole repository into the Nix store and evaluates the Flake again
+# after every edit to a tracked file, which took about 5 s per call when measured (2027-01-02).
+# This script saves the output of `nix print-dev-env` once per content of flake.nix + flake.lock
+# and sources it afterwards.
+#
+# - The Flake used is the one beside this script, whatever the current directory is; the command
+#   runs in the current directory.
+# - The environment is evaluated from a copy of flake.nix and flake.lock alone. A dev shell that
+#   starts reading another file of the repository therefore fails here instead of going stale.
+# - The cache is ${XDG_CACHE_HOME:-~/.cache}/rigor-dev/<key>, shared by every worktree. Each
+#   entry holds a Nix profile, which is a garbage-collector root, so `nix-collect-garbage`
+#   cannot delete the tools under a running command.
+# - Building an entry removes entries no call has used for 14 days. Deleting the directory by
+#   hand is always safe; the next call rebuilds it.
+#
+# For an interactive shell use `nix develop`.
+
+set -euo pipefail
+
+die() {
+  echo "bin/dev: $*" >&2
+  exit 1
+}
+
+if [[ $# -eq 0 || $1 == -h || $1 == --help ]]; then
+  awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
+  [[ $# -gt 0 ]] && exit 0
+  exit 2
+fi
+
+root=${BASH_SOURCE[0]%/*}/..
+# The layout of an entry; raise it when this script changes what an entry holds.
+format=1
+# --no-filters: the key is the bytes Nix reads, not what a git attribute would make of them.
+hashes=$(git hash-object --no-filters "$root/flake.nix" "$root/flake.lock") || die "cannot hash $root/flake.nix and flake.lock"
+platform=$(uname -sm)
+key=$format-${platform// /-}-${hashes//$'\n'/-}
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/rigor-dev
+entry=$cache/$key
+
+build_entry() {
+  local nix tmp old
+  nix=$(command -v nix || true)
+  [[ -n $nix ]] || nix=/nix/var/nix/profiles/default/bin/nix
+  [[ -x $nix ]] || die "nix not found; CONTRIBUTING.md says how to work without it"
+
+  echo "bin/dev: building the dev shell cache (once per flake.nix/flake.lock change)" >&2
+  mkdir -p "$entry"
+  tmp=$(mktemp -d "$entry/build.XXXXXX")
+  # shellcheck disable=SC2064 # expand now: `tmp` is local
+  trap "rm -rf '$tmp'" EXIT
+  cp "$root/flake.nix" "$root/flake.lock" "$tmp/"
+  [[ $(git hash-object --no-filters "$tmp/flake.nix" "$tmp/flake.lock") == "$hashes" ]] ||
+    die "flake.nix or flake.lock changed while it was being read; run the command again"
+
+  (cd "$tmp" && "$nix" --extra-experimental-features 'nix-command flakes' print-dev-env \
+    --no-update-lock-file --profile "$entry/profile" "path:$tmp") </dev/null >"$tmp/env.sh" ||
+    die "nix could not build the dev shell (the error is above)"
+  [[ -s $tmp/env.sh ]] || die "nix print-dev-env printed nothing"
+  mv -f "$tmp/env.sh" "$entry/env.sh"
+  rm -rf "$tmp"
+  trap - EXIT
+
+  for old in "$cache"/"$format"-*/; do
+    old=${old%/}
+    [[ $old != "$entry" && -f $old/last-used ]] || continue
+    [[ -n $(find "$old/last-used" -mtime +14) ]] && rm -rf "$old"
+  done
+  return 0
+}
+
+# `-e` follows the profile link, so an entry whose store paths are gone is rebuilt.
+[[ -s $entry/env.sh && -e $entry/profile ]] || build_entry
+# A sandbox may allow reading the cache but not writing it.
+{ echo >"$entry/last-used"; } 2>/dev/null || true
+
+# The saved script makes its temporary directory under TMPDIR. As `nix` does on macOS, prefer /tmp to
+# the per-user directory, whose length leaves little room for a UNIX socket's path.
+[[ ${TMPDIR:-} != /var/folders/* ]] || unset TMPDIR
+
+# The saved script is written for the Flake's bash, not for macOS's 3.2.
+bash=$(sed -n "s/^BASH='\(.*\)'\$/\1/p;/^BASH=/q" "$entry/env.sh")
+[[ -x $bash ]] || die "no usable bash in $entry/env.sh; delete $entry and run the command again"
+# shellcheck disable=SC2016 # expanded by the inner bash
+exec "$bash" -c 'source "$0"; exec "$@"' "$entry/env.sh" "$@"

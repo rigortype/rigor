@@ -135,7 +135,7 @@ number. The script's header has the design and its limits, including why claims 
 2. **Design first where the answer is semantic.** For a change to Ruby semantics, path or symlink
    handling, cache keys, or anything that makes Rigor answer a new type, the coordinator writes the
    edge-case table into the brief before a lane starts: each input shape, what Ruby does (a
-   `nix develop --command ruby -e` witness), and the answer Rigor must give. Shapes that recur:
+   `bin/dev ruby -e` witness), and the answer Rigor must give. Shapes that recur:
    symlinked and logical-vs-physical paths, `Complex`/`Rational`/`BigDecimal` numerics, a
    user-defined or refined method of the same name, `send`/`public_send`, nested blocks and loops,
    pool mode (`--workers N`), warm and `--incremental` reruns, and a multi-file project for any change
@@ -199,7 +199,7 @@ number. The script's header has the design and its limits, including why claims 
    [`rigor-lane`](../../.claude/skills/rigor-lane/SKILL.md) skill. Do not paste the contract; the
    skill is the one copy. Every brief still carries this floor inline, because a lane that cannot load
    the skill falls back on `AGENTS.md`, which ends a change at its landing: every command through
-   `nix develop --command`; never `make verify`, `make check` or the whole suite; `references/`
+   `bin/dev`; never `make verify`, `make check` or the whole suite; `references/`
    read-only; push only with `bin/lane-push`; never `gh pr ready`, a merge or `bin/land-pr`; no version
    bump, `CHANGELOG.md` edit or `rake release`; commit with the configured identity, never `--author=`
    or `GIT_*`; and "if the skill does not load, read it with
@@ -370,7 +370,7 @@ it. The earlier reviewer does not review the same head again.
 The reviewer is a fresh agent that did not write the change. Its brief gives
 the base commit, the PR and its issue, any edge-case table from coordinator step 2, and a first line
 telling it to load the skill. It also carries this floor inline, for a reviewer that cannot load the
-skill: every command through `nix develop --command`; no edits, pushes or comments on the PR; never
+skill: every command through `bin/dev`; no edits, pushes or comments on the PR; never
 `make verify`, `make check` or the whole suite; `references/` read-only; and "if the skill does not
 load, read it with `git show origin/master:.claude/skills/rigor-reviewer/SKILL.md`; if that fails,
 stop and report". **When the PR edits the reviewer contract itself** — that skill, or the Pi harness
@@ -394,7 +394,7 @@ The takeover brief is a lane brief (step 5) with these overrides and additions:
 
 - It skips the `rigor-lane` skill's "Before you write code": the PR and the worktree exist, and the
   premise was checked when the lane started. It works in the old lane's worktree; when that is gone,
-  `nix develop --command bin/rigor-worktree <branch> origin/<branch>` checks the pushed branch out
+  `bin/dev bin/rigor-worktree <branch> origin/<branch>` checks the pushed branch out
   again (the start point is ignored when the local branch still exists).
 - It runs `git fetch`, then reads `git status` and `git log --oneline origin/<branch>...HEAD` before
   changing anything. With the old lane's leftovers still uncommitted, `git merge --ff-only

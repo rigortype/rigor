@@ -65,7 +65,7 @@ Verify a reference-reading gate actually **executed** (not `pending` /
   baselines with `git checkout <sha> -- <path>` … `git checkout HEAD --
   <path>`, and **commit before any baseline swap**.
 
-**Push PR branches with `nix develop --command bin/lane-push` (except
+**Push PR branches with `bin/dev bin/lane-push` (except
 workflows that must not auto-rebase onto `origin/master`, such as
 `release/**` and `bench-corpus-*` in `rigor-release-prep`); elsewhere,
 use an explicit refspec and never `-u`.** For a PR branch, `bin/lane-push`
@@ -93,11 +93,11 @@ If `steep` then dies in `dlopen`, the cloned native extensions were
 built against another Ruby in the Nix store. `bundle install` does not
 fix it, since the gems are present; `bundle pristine` rebuilds them
 from the cached gems (offline, about a minute):
-`nix develop --command bash -c 'BUNDLE_GEMFILE=tool/steep/Gemfile bundle pristine'`.
+`bin/dev bash -c 'BUNDLE_GEMFILE=tool/steep/Gemfile bundle pristine'`.
 
 ## When the branch changes `Gemfile.lock`
 
-Run `nix develop --command bundle install` in the worktree. It
+Run `bin/dev bundle install` in the worktree. It
 re-resolves against the cloned bundle and diverges only the blocks it changes — the main clone and
 sibling worktrees are untouched. This is the whole point of cloning
 rather than symlinking.
@@ -106,7 +106,7 @@ rather than symlinking.
 
 The clone is pinned to the main clone's `vendor/bundle` at creation time.
 If `master` later bumps a gem, an existing worktree keeps the old gems
-until you run `nix develop --command bundle install` in it.
+until you run `bin/dev bundle install` in it.
 
 ## Running gates in a worktree
 
@@ -147,5 +147,5 @@ The CoW clone's disk is reclaimed with the directory.
 - In the worktree: no `git stash`, commit
   before baseline swaps.
 - Gates foreground; one heavy job at a time.
-- `nix develop --command bundle install` in the worktree if the branch
+- `bin/dev bundle install` in the worktree if the branch
   moved `Gemfile.lock`.

@@ -18,8 +18,8 @@ bullet under Set up, which no brief loosens.
 
 ## Set up
 
-- **Read-only.** Make no edits, pushes or comments on the PR. Every command goes through `nix develop
-  --command`, and rspec and `rigor` get stdin from `/dev/null`. `references/` is read-only. Never run
+- **Read-only.** Make no edits, pushes or comments on the PR. Every command goes through
+  `bin/dev` (`nix develop --command` when the head under review predates that script), and rspec and `rigor` get stdin from `/dev/null`. `references/` is read-only. Never run
   `make verify`, `make check` or the whole suite. Fixtures and scratch files go under the review
   worktree's `tmp/`. No `git stash`, no `pkill`/`killall`; stop only
   processes you started. A survey target gets a private copy (`docs/agents/measurement.md`), and you

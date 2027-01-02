@@ -18,8 +18,12 @@ bullet under Set up, which no brief loosens.
 
 ## Set up
 
-- **Read-only.** Make no edits, pushes or comments on the PR. Every command goes through
-  `bin/dev` (`nix develop --command` when the head under review predates that script), and rspec and `rigor` get stdin from `/dev/null`. `references/` is read-only. Never run
+- **Read-only.** Make no commits, pushes or comments on the PR. The one edit allowed to a tracked file
+  is a temporary one in the review worktree, to remove a part of the fix ("Prove the specs" below).
+  Undo each before the next probe with `git checkout HEAD -- <path>`, and before you report check that
+  `git status --short` lists no tracked file. Every command goes through
+  `bin/dev` (`nix develop --command` when the head under review predates that script), and rspec and
+  `rigor` get stdin from `/dev/null`. `references/` is read-only. Never run
   `make verify`, `make check` or the whole suite. Fixtures and scratch files go under the review
   worktree's `tmp/`. No `git stash`, no `pkill`/`killall`; stop only
   processes you started. A survey target gets a private copy (`docs/agents/measurement.md`), and you
@@ -27,14 +31,20 @@ bullet under Set up, which no brief loosens.
 - **Worktree.** Review in a detached worktree at the PR's head SHA with its bundle cloned:
 
   ```sh
-  git worktree add --detach <path> <sha>
   # from the main clone:
+  git fetch origin
+  git worktree add --detach <path> <sha>
   mkdir -p <path>/vendor <path>/.bundle
-  cp -Rc vendor/bundle <path>/vendor/bundle   # macOS clone; elsewhere cp -R --reflink=auto
+  /bin/cp -Rc vendor/bundle <path>/vendor/bundle   # macOS clone; elsewhere cp -R --reflink=auto
   cp .bundle/config <path>/.bundle/
   ```
 
-  Remove it with `git worktree remove --force <path>` when you report.
+  `references/` is missing there, and a spec that reads it then skips instead of failing. Before you
+  run such a spec, run `bin/dev bin/sync-references` in the review worktree, and check that the
+  examples ran and are not pending.
+
+  Remove the worktree with `git worktree remove --force <path>` just before you send the report, unless the brief says
+  that whoever started you removes it.
 
 ## Review
 
@@ -54,21 +64,30 @@ bullet under Set up, which no brief loosens.
   `self`-changing block, every reader of one table), say so and list each instance you found, so the
   lane fixes the class in one round.
 - **Severity** is defined in `docs/agents/contribution-flow.md` § "Landing a pull request". Mark each
-  finding *introduced* or *pre-existing*, and reproduce a pre-existing one on the base commit. A
+  finding *introduced* or *pre-existing*, and reproduce a pre-existing one on the base commit, in a
+  second detached worktree set up the same way and removed with the first. A
   pre-existing finding is not fixed in the PR, unless the change makes it reachable more often. It
-  is counted in the first line and listed under `Findings` as pre-existing like any other, and also
-  goes on the `Scope expansion` line, where the coordinator routes it
+  is counted in the first line and listed under `Findings` as pre-existing like any other. One this PR
+  does not have to fix also goes on the `Scope expansion` line, where the coordinator routes it
   (`docs/agents/parallel-lanes.md` step 9). Search the open issues for one that already tracks its
   mechanism and name it when one does.
-- **Delta rounds** come back to you by message. Re-check every earlier finding with its original
-  repro, then hunt for regressions the fix introduced, around the fix and in the code next to it.
+- **`Severe remaining`** is `yes` while the head has a severe finding this PR has to fix: one it
+  introduced, or a pre-existing one it makes reachable more often. A severe finding that is
+  pre-existing and no more reachable than on the base stays in the first line's count and does not
+  make it `yes`. When you cannot tell which it is, answer `yes`.
+- **Delta rounds** come back to you by message. Set up a new worktree at the new head SHA, as
+  under Set up; in one that was kept, run `git fetch origin` and `git checkout --detach <new sha>`.
+  Re-check every earlier finding with its original repro, then hunt for regressions the fix introduced, around the fix and in the code next to it.
 
 ## When something blocks
 
 - **A check cannot run** (no network, a survey copy missing, a tool absent): say which, and what you
-  ran instead; never count it as passed.
-- **The brief is missing** the base commit, the head SHA or the issue: take them from `gh pr view
-  <N> --json baseRefOid,headRefOid,closingIssuesReferences` and say so in the verdict line.
+  ran instead, on the report's `Not run` line; never count it as passed.
+- **The brief is missing** the head SHA or the issue: take them from `gh pr view <N> --json
+  headRefOid,closingIssuesReferences`. Missing the base commit: after `git fetch origin`, take
+  `git merge-base origin/<base branch> <head sha>` (the branch is `baseRefName`, normally `master`).
+  The PR's `baseRefOid` can be newer than the fork point, and a diff against it then shows other PRs'
+  changes reversed. Say in the verdict line what you looked up.
 - **A suspicion does not reproduce**: it is neither a finding nor scope expansion. Put it on the
   report's `Not reproduced` line with what you tried. A finding needs its failure scenario.
 
@@ -101,13 +120,14 @@ Earlier findings: <delta rounds only: each one fixed, or still open with its rep
 Scope expansion: <one line each with its repro and the open issue tracking its mechanism, or "new";
   or "none">
 Not reproduced: <the count, then one line each with what you tried; or "none">
+Not run: <one line each: the check or probe, what blocked it, and what you ran instead; or "none">
 ```
 
 A repro is the exact command you ran, the output it printed (local paths in both written as below), and
 the output correct behaviour requires; for a spec that survived a removal, the removal and the rspec
 command. The lane turns the repro of a finding it fixes into the regression spec. Where no run could
 show the defect even in principle (wording, guidance), write `read, not run` in its place; a probe that
-was blocked belongs under "When something blocks" instead. `read, not run` is not a repro: the
+was blocked goes on the `Not run` line instead. `read, not run` is not a repro: the
 coordinator files only scope expansion that carries one, and the rest stays a comment on the PR.
 
 The report, and any draft you add for posting, goes on a public PR. So it shows neither the path of your
@@ -116,4 +136,5 @@ repository file as `path:line` from the repository root, and start any other pat
 directory with `~`. A directory named after a path (`-Users-<name>-…`) carries the user name too: write
 `USER` for it.
 
-Done when the report above is sent and the review worktree is removed.
+Done when the report above is sent and the review worktree is removed, or left to whoever started you
+when the brief says so.

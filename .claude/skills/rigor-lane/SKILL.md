@@ -94,24 +94,27 @@ brief that contradicts this skill wins for that lane.
   known failure is the only one the gate reports. When it predates your branch and has no issue, stop
   and report it with the evidence that it fails on `origin/master`.
 - **A check cannot run** (no network, a survey copy missing, a tool absent): say which, and what you ran
-  instead; never report it as passed.
+  instead, on the report's `Not run` line; never report it as passed.
 - **The brief and the code disagree**, or a fix would need more than the issue asks: stop and report
   with the evidence rather than widening the change.
 
 ## Hand back
 
 Push only with `bin/dev bin/lane-push`, for every push: the first, the fragment and
-each fix round. Open the PR as a Draft after the first push. Fix rounds come back to you by message.
+each fix round. Open the PR as a Draft after the first push. Fix rounds come back to you by message,
+so keep the worktree and its branch when you report, with everything committed. The coordinator removes
+them once the PR has merged.
 
 Report in this shape, and put the detail in the PR body, not the report:
 
 ```
-PR: #N  head: <sha>  base: <sha>  verify-changed: OK | <failure>
+PR: #N  head: <sha>  base: <sha>  verify-changed: OK | <failure> | bypassed: <the --no-verify reason> | not run
 Outcome: <one line: what now works, or why you stopped>
 Mutations: <example> <- <removed line>; ... (guards labelled)
 Engine cost: <alloc A/B delta, or "not an engine change">
 Fragment: <path, or why none>
 Decisions: <approval-queue entry, one line each>
+Not run: <each check that could not run, and what you ran instead; or "none">
 Known limits: <a few words per limit, detail in the PR body, or "none">
 Filed or for the coordinator to route: <one line each, with the issue tracking its mechanism or "new">
 Open: <anything the coordinator must decide>

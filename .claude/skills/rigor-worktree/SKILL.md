@@ -40,6 +40,10 @@ No `.git/info/exclude` entry is needed: the real `vendor/bundle/`
 directory matches the stock `.gitignore` `/vendor/bundle/`, so
 `git status` stays clean.
 
+**A detached checkout at a commit**, such as a PR's head SHA for a review, is not something the
+script makes: it always checks out or creates a branch. Use the commands in
+[`rigor-reviewer`](../rigor-reviewer/SKILL.md) § "Set up", which clone the bundle by hand.
+
 The main clone must have a populated `vendor/bundle` first — the script
 refuses otherwise. Run `make setup` there once if needed.
 
@@ -114,17 +118,27 @@ The local gate in a worktree is `make verify-changed`, which
 `bin/lane-push` runs for you before it pushes; the full suite is
 CI's, at `gh pr ready`. When a heavy job must run locally anyway — a
 full-suite reproduction, a corpus `rigor check` — run it in the
-foreground with a generous timeout, never `run_in_background` (a
+foreground with a generous timeout, not `run_in_background` (a
 backgrounded full run is the known stall, and a detached wait cannot
-always be woken), and **one heavy job on the machine at a time**: the
+always be woken) unless it cannot fit, as below, and **one heavy job on the machine at a time**: the
 host OOM on record (2026-09-01) struck while a corpus `rigor check` over
 eleven survey targets ran alongside four resumed workers. Implementation
 parallel, heavy verification serial.
+
+A job longer than the harness's foreground limit (10 minutes for Claude
+Code's Bash tool) is split into runs that fit, one after another: spec
+directories, or one survey target per run. Only a job that cannot be
+split goes to the background, with its output and then its exit status
+written to files under the worktree's `tmp/`; delete an older status file
+first. Stay in your turn and poll for the status file with short
+foreground calls; do not report, or start another heavy job, until it is
+there.
 
 ## Removing a worktree
 
 ```sh
 git -C <path> status --short    # commit or hand off anything it lists
+ls <path>/tmp                   # ignored, so not listed above: copy out what you need
 git worktree remove <path>
 git worktree prune
 ```
@@ -146,6 +160,6 @@ The CoW clone's disk is reclaimed with the directory.
 - Add `--with-tools` for a Steep / Sorbet branch.
 - In the worktree: no `git stash`, commit
   before baseline swaps.
-- Gates foreground; one heavy job at a time.
+- Gates foreground, split when they outlast its limit; one heavy job at a time.
 - `bin/dev bundle install` in the worktree if the branch
   moved `Gemfile.lock`.

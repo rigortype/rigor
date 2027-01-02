@@ -1,0 +1,3 @@
+- **[inference]** A global variable written in a `class`, `module` or `class <<` body keeps its new value after the body, so correct code no longer reports against the earlier one. ([#4567](https://github.com/rigortype/rigor/pull/4567))
+  - `$x = nil; class Foo; $x = 5; end; $x + 1` reported `undefined method '+' for nil`. A write that may not run, such as one under `if`, now joins with the earlier value.
+  - A body that sets the global to `nil` is now seen too, so `$x = 3; class Foo; $x = nil; end; $x + 1` reports.

@@ -11,8 +11,8 @@ module Rigor
   module Inference
     # Issue #4501 — what bounds the reset past the self-calls in a statement call's operands
     # ({InterveningIvarReset.after_operands}): a variable the operands write after those calls ran keeps the value
-    # written ({.after_all}: `(@rows ||= build).each { … }`), and no variable gains a `nil` the callees do not show
-    # ({.without_unseen_nil}).
+    # written ({.after_all}: `(@rows ||= build).each { … }`), and no variable gains a type the callees do not show
+    # ({.without_unseen}).
     module OperandIvarRewrites
       # The writes of one instance variable that run their value first.
       VALUE_WRITES = Set[
@@ -31,15 +31,22 @@ module Rigor
       IDENTITY_NAMES = Set[
         :class, :nil?, :frozen?, :object_id, :is_a?, :kind_of?, :instance_of?, :__method__, :block_given?
       ].freeze
-      private_constant :VALUE_WRITES, :SKIPPING_NODES, :IDENTITY_NAMES
+      # Every node that assigns an instance variable.
+      WRITES = (VALUE_WRITES | [Prism::InstanceVariableTargetNode]).freeze
+      # Bodies that do not run where they are written, or run on another `self`.
+      NON_RUNNING_NODES = Set[
+        Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::LambdaNode
+      ].freeze
+      # The most `def` bodies one {.shown_writes} follows.
+      DEF_BUDGET = 8
+      private_constant :VALUE_WRITES, :SKIPPING_NODES, :IDENTITY_NAMES, :WRITES, :NON_RUNNING_NODES, :DEF_BUDGET
 
       module_function
 
       # Whether `call`, a candidate call ({InterveningIvarReset.candidate?}), is one of {IDENTITY_NAMES} on `self`,
       # which the project does not define on `self`'s class. A call in its arguments is a candidate of its own.
       def identity_call?(call, scope)
-        return false unless call.is_a?(Prism::CallNode) && IDENTITY_NAMES.include?(call.name)
-        return false unless InterveningIvarReset.self_call?(call)
+        return false unless self_call?(call) && IDENTITY_NAMES.include?(call.name)
 
         self_type = scope.self_type
         kind = self_type.is_a?(Type::Singleton) ? :singleton : :instance
@@ -55,29 +62,70 @@ module Rigor
         names.each_value.reduce(:&)
       end
 
-      # `widened`, the scope the reset made of `before`, less each `nil` it added to a binding that had ruled it out,
-      # unless one of `calls` visibly assigns the variable `nil` ({DirectIvarWrites}). The type a method returns
-      # carries no declaration mark, so `@rows = []; @rows.concat(read_rows); @rows` would hand its callers a possible
-      # `nil`. The binding takes the optimistic mark instead: its nil-freeness is a bet, so no truthiness test on it
-      # is read as proof.
-      def without_unseen_nil(before, widened, calls)
-        nil_writes = nil
+      # `widened`, the scope the reset made of `before`, less what nothing shows `calls` to have written. The type a
+      # method returns carries no mark, so a type added here reaches its callers as a fact: `@io = StringIO.new;
+      # @io.puts(header); @io` would answer every class `@io` ever holds.
+      #
+      # - A binding that is `nil` itself takes the whole reset: it is what #4501 reported on correct programs.
+      # - Any other keeps its type unless a callee is seen or proven to assign the variable ({.shown_writes}).
+      # - One that had ruled `nil` out gains no `nil` either way.
+      #
+      # A binding bounded so takes the optimistic mark, a bet no truthiness test may read as proof, and not the
+      # declaration mark, which would hide a `nil` the program writes later (`[yield].each { @x = nil }`).
+      def without_unseen(before, widened, calls)
+        shown = nil
         widened.ivars.reduce(widened) do |acc, (name, type)|
           bound = before.ivar(name)
-          next acc if bound.nil? || type.equal?(bound) || nil_free?(type) || !nil_free?(bound)
+          next acc if bound.nil? || type.equal?(bound) || type == bound || bound == Type::Combinator.constant_of(nil)
 
-          nil_writes ||= calls.map { |call| DirectIvarWrites.of(call, before) }.reduce(:|)
-          nil_writes.include?(name) ? acc : rebind_nil_free(acc, before, name, Narrowing.narrow_non_nil(type))
+          shown ||= shown_writes(before, calls)
+          kept = shown == :all || shown.include?(name) ? type : bound
+          next rebind(acc, before, name, Narrowing.narrow_non_nil(kept)) if nil_free?(bound)
+
+          kept == type ? acc : rebind(acc, before, name, kept)
         end
       end
 
-      def rebind_nil_free(scope, before, name, type)
+      # The names the callees of `calls` are seen to assign any value, in their own bodies or in a self-call's they
+      # make; `:all` where the reset already knows no better or is exact, since one of `calls` runs code the program
+      # does not show, or the effects of all of them are proven.
+      def shown_writes(scope, calls)
+        return :all unless calls.all? { |call| self_call?(call) }
+        return :all if InterveningIvarReset.proven_effects(calls, scope)
+        return Set.new unless scope.self_type.is_a?(Type::Nominal)
+
+        calls.each_with_object(Set.new) { |call, names| read_callee(call, scope, names, {}.compare_by_identity) }
+      end
+      private_class_method :shown_writes
+
+      def read_callee(call, scope, names, visited)
+        def_node = DirectIvarWrites.callee_def(call, scope.self_type.class_name.to_s, scope)
+        return if def_node.nil? || visited.key?(def_node) || visited.size >= DEF_BUDGET
+
+        visited[def_node] = true
+        read_writes(def_node, scope, names, visited)
+      end
+      private_class_method :read_callee
+
+      def read_writes(node, scope, names, visited)
+        names << node.name if WRITES.include?(node.class)
+        read_callee(node, scope, names, visited) if self_call?(node)
+        node.rigor_each_child do |child|
+          read_writes(child, scope, names, visited) unless NON_RUNNING_NODES.include?(child.class)
+        end
+      end
+      private_class_method :read_writes
+
+      def self_call?(call) = call.is_a?(Prism::CallNode) && InterveningIvarReset.self_call?(call)
+      private_class_method :self_call?
+
+      def rebind(scope, before, name, type)
         cause = OptimisticOrigin.stronger_cause(before.optimistic_ivar(name), OptimisticOrigin::DERIVED)
         bound = scope.with_ivar(name, type)
         bound = bound.seed_declaration_sourced_ivar(name, type) if before.declaration_sourced?(:ivar, name)
         bound.with_optimistic_ivar(name, cause, miss: nil)
       end
-      private_class_method :rebind_nil_free
+      private_class_method :rebind
 
       def nil_free?(type) = Narrowing.narrow_non_nil(type) == type
       private_class_method :nil_free?

@@ -210,8 +210,8 @@ RSpec.describe Rigor::Inference::CertaintyGate do
         # A raise source's marks are compared by identity, joined and hidden at a rescue entry; they are carried on, and
         # no verdict reads them there (ADR-139 R2).
         "lib/rigor/scope/raise_edge.rb" => [%i[same_raise_marks? report_doubts], *raise_readers],
-        # Marks a binding whose `nil` the reset past an operand's self-call left out, keeping a mark it had (#4501).
-        "operand_ivar_rewrites.rb" => [%i[rebind_nil_free stronger_cause], %i[rebind_nil_free optimistic_ivar]],
+        # Marks a binding the reset past an operand's self-call did not widen in full, keeping a mark it had (#4501).
+        "operand_ivar_rewrites.rb" => [%i[rebind stronger_cause], %i[rebind optimistic_ivar]],
         # Asks which names are marked already, and marks more.
         "loop_report_doubt.rb" => [%i[held_in report_doubts]],
         # Carries the match globals' marks from the first pass past a `for` loop, and judges nothing (#4492).

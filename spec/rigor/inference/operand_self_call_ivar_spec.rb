@@ -77,7 +77,26 @@ RSpec.describe "An instance variable past a self-call in another call's operands
 
     it "still reports a nil written after the reset" do
       expect(possible_nils("return unless @x\n[build].each { @x = nil }\nt = @x\nt.upcase")).to match(possible_nil)
-      expect(possible_nils("return unless @x\nclear(build) { 1 }\nt = @x\nt.upcase")).to match(possible_nil)
+      ["clear(build) { 1 }", "clear(yield) { 1 }", "[yield].each { @x = nil }"].each do |call|
+        expect(possible_nils("return unless @x\n#{call}\nt = @x\nt.upcase")).to match(possible_nil)
+      end
+    end
+
+    it "gains no nil from a callee that writes one and then another value" do
+      refill = "end\ndef refill = (@x = nil; @x = build)\ndef size\nx = run\nx.size"
+      expect(possible_nils("@x = \"a\"\n$stdout.puts(refill)\n@x\n#{refill}")).to eq([])
+    end
+  end
+
+  describe "a binding that is not nil" do
+    it "keeps its type unless a callee is seen to assign the variable" do
+      ["$stdout.puts(build)", "[1].each(&method(:build))", "[build].each { 1 }"].each do |call|
+        expect(rows("@x = 2\n#{call}\nv = @x\ndump_type(v)")).to eq(["dump_type: 2"])
+      end
+      expect(rows("@x = 2\n$stdout.puts(reset)\nv = @x\ndump_type(v)")).to match([/"s"/])
+      through = "end\ndef through(*) = tap { reset }\ndef other"
+      expect(rows("@x = 2\n$stdout.puts(through(build))\nv = @x\ndump_type(v)\n#{through}")).to match([/"s"/])
+      expect(rows("@x = 2\n$stdout.puts(build, reset)\nv = @x\ndump_type(v)")).to match([/"s"/])
     end
   end
 
@@ -97,14 +116,17 @@ RSpec.describe "An instance variable past a self-call in another call's operands
     end
 
     it "is widened when another self-call is outside the write" do
-      expect(rows("$stdout.puts(@x = [1, 1].size, build)\nv = @x\ndump_type(v)")).to match([/"s"/])
+      expect(rows("$stdout.puts(@x = [1, 1].size, reset)\nv = @x\ndump_type(v)")).to match([/"s"/])
     end
 
     it "is widened when the write may be skipped or is another object's" do
       expect(rows("@x = 0\n$stdout.puts([1].map { @x = yield ? 1 : next })\n@x.upcase")).to eq([])
       expect(rows("@x = nil\n$stdout.puts(String.instance_eval { @x = yield })\n@x.upcase")).to eq([])
-      skipped = "$stdout.puts(((@x = [reset, build].size) rescue 1))\nv = @x\ndump_type(v)"
-      expect(rows("@x = nil\n#{skipped}")).to match([/"s"/])
+      ["((@x = [reset].size) rescue 1)", "begin; @x = [reset].size; rescue; 1; end",
+       "(while 1 > [2].size; @x = [reset].size; end)", "(until 1 > [2].size; @x = [reset].size; end)",
+       "(for i in [1]; @x = [reset].size; end)"].each do |skipped|
+        expect(rows("@x = nil\n$stdout.puts(#{skipped})\nv = @x\ndump_type(v)")).to match([/"s"/])
+      end
     end
   end
 end

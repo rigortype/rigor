@@ -136,7 +136,7 @@ module Rigor
       # issue #1402 — a `yield`, a `super` or a proc's call (`@items << yield`, `log(blk.call)`, `items.each(&blk)`)
       # widens every narrowed name; issue #4501 — an implicit-self or `self.` call (`$stdout.puts(reset)`,
       # `[reset].size`) widens the names it may write. Both widen as {.after_operand} does past a condition's calls,
-      # but for the `nil` a self-call is not seen to write ({OperandIvarRewrites.without_unseen_nil}).
+      # but for what the calls are not seen to write ({OperandIvarRewrites.without_unseen}).
       def after_operands(call_node, scope)
         return scope unless narrowed_ivars?(scope)
 
@@ -148,9 +148,7 @@ module Rigor
         return scope if calls.empty?
 
         widened = widen_past(calls, scope, kept: OperandIvarRewrites.after_all(operands, calls))
-        return widened if calls.any? { |call| call.equal?(block) || unknown_code?(call) }
-
-        OperandIvarRewrites.without_unseen_nil(scope, widened, calls)
+        OperandIvarRewrites.without_unseen(scope, widened, calls)
       end
 
       # Issue #1402 — `scope` past a call on another receiver whose literal block may make a {.candidate?} call

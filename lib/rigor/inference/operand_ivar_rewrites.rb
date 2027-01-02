@@ -12,7 +12,7 @@ module Rigor
     # Issue #4501 — what bounds the reset past the self-calls in a statement call's operands
     # ({InterveningIvarReset.after_operands}): a variable the operands write after those calls ran keeps the value
     # written ({.after_all}: `(@rows ||= build).each { … }`), and no variable gains a type the callees do not show
-    # ({.without_unseen}).
+    # ({.unshown}, {.bounded}).
     module OperandIvarRewrites
       # The writes of one instance variable that run their value first.
       VALUE_WRITES = Set[
@@ -62,27 +62,37 @@ module Rigor
         names.each_value.reduce(:&)
       end
 
-      # `widened`, the scope the reset made of `before`, less what nothing shows `calls` to have written. The type a
-      # method returns carries no mark, so a type added here reaches its callers as a fact: `@io = StringIO.new;
-      # @io.puts(header); @io` would answer every class `@io` ever holds.
-      #
-      # - A binding that is `nil` itself takes the whole reset: it is what #4501 reported on correct programs.
-      # - Any other keeps its type unless a callee is seen or proven to assign the variable ({.shown_writes}).
-      # - One that had ruled `nil` out gains no `nil` either way.
-      #
-      # A binding bounded so takes the optimistic mark, a bet no truthiness test may read as proof, and not the
-      # declaration mark, which would hide a `nil` the program writes later (`[yield].each { @x = nil }`).
-      def without_unseen(before, widened, calls)
-        shown = nil
+      # The names the reset past `calls` leaves alone, as a `Set`: those it would widen although nothing shows `calls`
+      # to have written them ({.shown_writes}). The type a method returns carries no mark, so a type added here reaches
+      # its callers as a fact: `@io = StringIO.new; @io.puts(header); @io` would answer every class `@io` ever holds.
+      # A variable bound to `nil` itself is not one of them: it is what #4501 reported on correct programs.
+      def unshown(scope, calls)
+        seed = scope.class_ivars_for(scope.self_type.class_name)
+        names = seed.keys.select { |name| widens?(scope.ivar(name), seed[name]) }
+        return Set.new if names.empty?
+
+        shown = shown_writes(scope, calls)
+        shown == :all ? Set.new : names.to_set - shown
+      end
+
+      def widens?(bound, seed_type)
+        return false if bound.nil? || bound == Type::Combinator.constant_of(nil)
+
+        Type::Combinator.union(bound, seed_type) != bound
+      end
+      private_class_method :widens?
+
+      # `widened`, the scope the reset made of `before`, with the optimistic mark on each variable it bounds: a bet no
+      # truthiness test may read as proof. One in `unshown` keeps its binding as it is. One that had ruled `nil` out
+      # and was widened loses the `nil` again, and the declaration mark with it, which would hide a `nil` the program
+      # writes later (`[yield].each { @x = nil }`).
+      def bounded(before, widened, unshown)
         widened.ivars.reduce(widened) do |acc, (name, type)|
           bound = before.ivar(name)
-          next acc if bound.nil? || type.equal?(bound) || type == bound || bound == Type::Combinator.constant_of(nil)
+          next mark(acc, before, name) if unshown.include?(name)
+          next acc if bound.nil? || type.equal?(bound) || type == bound || !nil_free?(bound)
 
-          shown ||= shown_writes(before, calls)
-          kept = shown == :all || shown.include?(name) ? type : bound
-          next rebind(acc, before, name, Narrowing.narrow_non_nil(kept)) if nil_free?(bound)
-
-          kept == type ? acc : rebind(acc, before, name, kept)
+          mark(rebind(acc, before, name, Narrowing.narrow_non_nil(type)), before, name)
         end
       end
 
@@ -120,12 +130,16 @@ module Rigor
       private_class_method :self_call?
 
       def rebind(scope, before, name, type)
-        cause = OptimisticOrigin.stronger_cause(before.optimistic_ivar(name), OptimisticOrigin::DERIVED)
         bound = scope.with_ivar(name, type)
-        bound = bound.seed_declaration_sourced_ivar(name, type) if before.declaration_sourced?(:ivar, name)
-        bound.with_optimistic_ivar(name, cause, miss: nil)
+        before.declaration_sourced?(:ivar, name) ? bound.seed_declaration_sourced_ivar(name, type) : bound
       end
       private_class_method :rebind
+
+      def mark(scope, before, name)
+        cause = OptimisticOrigin.stronger_cause(before.optimistic_ivar(name), OptimisticOrigin::DERIVED)
+        scope.with_optimistic_ivar(name, cause, miss: nil)
+      end
+      private_class_method :mark
 
       def nil_free?(type) = Narrowing.narrow_non_nil(type) == type
       private_class_method :nil_free?

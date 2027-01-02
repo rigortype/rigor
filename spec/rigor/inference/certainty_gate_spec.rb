@@ -186,6 +186,10 @@ RSpec.describe Rigor::Inference::CertaintyGate do
     raise_readers = %i[same_raise_marks? join_raise_marks hiding_raise_marks]
                     .product(%i[optimistic_locals optimistic_ivars])
 
+    sig_gen_readers = [%i[optimistic_value? optimistic_local], %i[optimistic_value? optimistic_ivar],
+                       %i[optimistic_call? optimistic_origin], %i[optimistic_write? optimistic_local],
+                       %i[optimistic_write? optimistic_ivar]]
+
     # Each caller outside the owners, by file and method, with why it is not a reader the gate must stand in for.
     define_method(:listed) do
       {
@@ -211,7 +215,7 @@ RSpec.describe Rigor::Inference::CertaintyGate do
         # no verdict reads them there (ADR-139 R2).
         "lib/rigor/scope/raise_edge.rb" => [%i[same_raise_marks? report_doubts], *raise_readers],
         # Marks a binding the reset past an operand's self-call did not widen in full, keeping a mark it had (#4501).
-        "operand_ivar_rewrites.rb" => [%i[rebind stronger_cause], %i[rebind optimistic_ivar]],
+        "operand_ivar_rewrites.rb" => [%i[mark stronger_cause], %i[mark optimistic_ivar]],
         # Asks which names are marked already, and marks more.
         "loop_report_doubt.rb" => [%i[held_in report_doubts]],
         # Carries the match globals' marks from the first pass past a `for` loop, and judges nothing (#4492).
@@ -233,9 +237,7 @@ RSpec.describe Rigor::Inference::CertaintyGate do
         # mark; an element that is nil-free only by an optimistic read still counts as truthy (#3773, #4515).
         "method_dispatcher/shape_dispatch.rb" => [%i[provably_truthy_element? truthy_witness?]],
         # `rigor sig-gen` adds the `nil` a lookup's own mark stands for; no verdict rests on it.
-        "def_return_typer.rb" => [%i[optimistic_value? optimistic_local], %i[optimistic_value? optimistic_ivar],
-                                  %i[optimistic_call? optimistic_origin], %i[optimistic_write? optimistic_local],
-                                  %i[optimistic_write? optimistic_ivar]]
+        "def_return_typer.rb" => sig_gen_readers
       }
     end
 

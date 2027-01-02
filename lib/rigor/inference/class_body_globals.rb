@@ -31,6 +31,8 @@ module Rigor
 
       # `outer`, the scope before `body`, as the code after it finds it, where `inner` is the scope the body ended with.
       def past(body, outer, inner)
+        return outer if body.nil?
+
         changed = changes(body)
         scope = changed ? leave(body, outer, inner, changed) : outer
         writable = GlobalWriterReach.candidates(outer)

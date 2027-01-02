@@ -4955,9 +4955,9 @@ module Rigor
 
       # `class Foo; body; end` and `module Foo; body; end`. The class body runs in a fresh scope (Ruby's class scope
       # does not see the outer locals), and the StatementEvaluator pushes a new `ClassFrame` so nested `def`s know their
-      # lexical owner. Ruby's class definition does not bind any local in the enclosing scope, so the outer scope takes
-      # only the globals the body changed ({ClassBodyGlobals}, issue #4508). The value is the last statement's
-      # (`Constant[nil]` for an empty body).
+      # lexical owner. Ruby's class definition does not bind any local in the enclosing scope, so of the body's
+      # post-scope the outer scope takes only the globals ({ClassBodyGlobals}, issue #4508). The class body's value is
+      # the value of its last statement (`Constant[nil]` for an empty body).
       #
       # Issue #708 — a ROOTED header (`class ::Rooted::Bar`) re-anchors at the top level, so the frame stack
       # RESETS to that class alone rather than gaining a frame under the enclosure. `current_class_path` joins
@@ -4977,7 +4977,9 @@ module Rigor
 
         frame = ClassFrame.new(name: name, singleton: false)
         new_context = Source::ConstantPath.rooted?(path) ? [frame] : @class_context + [frame]
-        eval_class_body(node, new_context, Source::ConstantPath.pushed_nesting(@lexical_nesting, path))
+        body_type, body_scope = eval_class_body(node, new_context,
+                                                Source::ConstantPath.pushed_nesting(@lexical_nesting, path))
+        [body_type, ClassBodyGlobals.past(node.body, scope, body_scope)]
       end
 
       def declined_self_header?(path)
@@ -4986,7 +4988,8 @@ module Rigor
       end
 
       def eval_unnameable_class_body(node)
-        eval_class_body(node, [], @lexical_nesting, opaque_self: true)
+        body_type, body_scope = eval_class_body(node, [], @lexical_nesting, opaque_self: true)
+        [body_type, ClassBodyGlobals.past(node.body, scope, body_scope)]
       end
 
       # `class << expr; body; end`. When `expr` is `self`, the body defines class methods on the immediate enclosing
@@ -5002,7 +5005,9 @@ module Rigor
       # {#singleton_context_for} resets the FRAME STACK for the cross-class form would answer `Other::Y`
       # off the name-peel instead — a rung Ruby's lookup does not have at all.
       def eval_singleton_class(node)
-        eval_class_body(node, singleton_context_for(node))
+        new_context = singleton_context_for(node)
+        body_type, body_scope = eval_class_body(node, new_context)
+        [body_type, ClassBodyGlobals.past(node.body, scope, body_scope)]
       end
 
       # @api private — public only so {DefArgumentsAndAssertions} can call it on the evaluator it is given.
@@ -9390,9 +9395,7 @@ module Rigor
         fresh = fresh.with_singleton_class_body(singleton_body)
         fresh = fresh.with_match_frame(node.body)
         fresh = stamp_nesting(fresh, new_nesting)
-        type, inner = sub_eval(node.body, fresh, class_context: new_context, lexical_nesting: new_nesting,
-                                                 opaque_class: opaque_self)
-        [type, ClassBodyGlobals.past(node.body, scope, inner)]
+        sub_eval(node.body, fresh, class_context: new_context, lexical_nesting: new_nesting, opaque_class: opaque_self)
       end
 
       def build_method_entry_scope(def_node) # rubocop:disable Metrics/AbcSize

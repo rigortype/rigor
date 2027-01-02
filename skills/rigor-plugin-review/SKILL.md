@@ -89,8 +89,7 @@ against — is the internal spec, not this file:
   `TrustPolicy` / `IoBoundary`, and `producer` / `#cache_for` /
   `#producer_value` / `#producer_error` (ADR-60 WD3 record-and-validate).
 
-When the checklist below and the spec disagree, **the spec binds** —
-it tracks the installed `rigor` version; this skill is a snapshot.
+When the checklist (`references/01-best-practices-checklist.md`) and the installed `rigor` contract disagree, **the installed `rigor` contract binds** (`plugin.md` on `master` reflects the latest development tree and may be ahead of an older installed release).
 
 ## Procedure
 
@@ -104,11 +103,9 @@ flag, and every mention of `flow_contribution_for` / `type_specifier`.
 
 ### Phase 2 — Score against the checklist
 
-Walk [`references/01-best-practices-checklist.md`](references/01-best-practices-checklist.md)
-concern by concern. For each finding, record: the smell, the modern
-replacement, the authoritative citation, and — critically — whether the
-change is **mechanical** (byte-identical diagnostics expected) or
-**design-level** (needs judgment / may change behaviour).
+Walk [`references/01-best-practices-checklist.md`](references/01-best-practices-checklist.md) concern by concern. Record each finding's smell, modern replacement, authoritative citation, and whether the change is **mechanical** (byte-identical diagnostics expected) or **design-level** (needs judgment / may change behaviour).
+
+**Audit-only vs. apply:** If the user asked only for a review or upgrade plan, stop after Phase 2 and return the Output table. Proceed to Phases 3–5 only when applying upgrades.
 
 ### Phase 3 — Establish the oracle BEFORE changing anything
 
@@ -153,10 +150,7 @@ rigor plugins --capabilities    # node-rule types / dynamic_return receivers loo
 bundle exec rspec …             # the oracle spec, still green
 ```
 
-In the **rigor monorepo**, the gate is `make check-plugins` (runs
-`rigor check` over every `plugins/*/lib` + `examples/*/lib`) plus
-`make verify`; land the change as its own commit(s) with the spec as
-the byte-identical gate.
+Inside a **rigor checkout**, run `make check-plugins` (`rigor check` over `plugins/*/lib` + `examples/*/lib`) and `make verify-changed </dev/null` before pushing; land the change as its own commit(s) with the spec as the byte-identical gate.
 
 ## Output
 

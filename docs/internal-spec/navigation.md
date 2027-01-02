@@ -17,13 +17,13 @@ Navigation commands evaluate disk files inside a single request scope matching `
 
 ### `rigor definition [--format=text|json] [--overrides] [--config=PATH] TARGET`
 
-- **Position:** Identical sites and closed refusal reasons to `textDocument/definition` ([`language-server.md`](language-server.md#definition-textdocumentdefinition)), keeping byte columns.
+- **Position:** Identical sites and closed refusal reasons to `textDocument/definition` ([`language-server.md`](language-server.md#definition)), keeping byte columns.
 - **Symbol:** Exact class lookup (`for_method` follows ancestors without call-site visibility/plugin/refinement checks; `for_declaration` returns headers and class-creating constant writes). Refusals are all-or-nothing (closed list + `unknown_symbol`; `attr_*`/`define_method`/`alias` → `site_unrecoverable`).
 - **`--overrides`:** Widens method symbols across recorded project descendants in configured files (`overrides_scope: "configured_files"`), also reporting `includers_open` (for module instance methods) and `outside_definers_possible` (both `false` are conservative, not proofs).
 
 ### `rigor references [--format=text|json] [--limit=N] [--offset=N] [--mentions] [--verdict=NAME] [--deadline=SECONDS] [--config=PATH] TARGET`
 
-Runs the tier-2 name ledger ([`language-server.md`](language-server.md#references-textdocumentreferences)) on disk files (`TARGET` is method symbol or position; class/constant → usage error; operators → `no_target`):
+Runs the tier-2 name ledger ([`language-server.md`](language-server.md#references)) on disk files (`TARGET` is method symbol or position; class/constant → usage error; operators → `no_target`):
 - **Defaults:** No typing deadline unless `--deadline SECONDS` is given (`world.incomplete` for cut files); no open buffers (`world.unsaved` absent); `--limit 200`, `--offset 0`.
 - **Groups & paging:** Prints `bound` (definitions, calls) → `unresolved` non-`mention.*` → `mention.*` (first 5 rows unless `--mentions` or zero `bound`/unresolved call/super rows) → `foreign` / `inert` / `other_name` (listed when `--verdict NAME`), plus unclassified/unreadable/binary file lists. Source lines truncate at 160 chars.
 - **Mandatory disclosure (`not_seen`):** Every `ok` answer MUST state what the ledger cannot see (runtime names, external/vendored/gitignored callers, implicit calls like `.new`→`initialize`, `x.()`, interpolation, `for`, `&x`, pattern matching) and always pair `bound` counts with `unresolved` counts.

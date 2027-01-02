@@ -128,7 +128,7 @@ Every project file a plugin reads, lists, or probes MUST go through `#io_boundar
 | `#open_url(url)` | Raises `AccessDeniedError` (`:network_disabled`, `:invalid_url_scheme`, `:host_not_allowed`, `:http_error`, `:request_timeout` 10 s, `:body_too_large` 10 MB) or performs HTTPS GET and records a never-fresh `ConfigEntry`. |
 | `#cache_descriptor` / `#replay(descriptor)` | Snapshots accumulated rows; replays stored rows without disk I/O (content rows supersede existence rows; never overwrite existing content/glob rows). |
 
-Incrmental/capture reads via `IoBoundary` (excluding `#open_url`) attribute to the active analysed file (`plugin_reads`).
+Incremental/capture reads via `IoBoundary` (excluding `#open_url`) attribute to the active analysed file (`plugin_reads`).
 
 ## Cache Producers (`.producer` / `#cache_for`)
 

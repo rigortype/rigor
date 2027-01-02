@@ -42,9 +42,9 @@ Presentation-only settings under section `rigor` (`initializationOptions` on `in
 | `diagnostics.minimumSeverity` | `"error" \| "warning" \| "info" \| "hint"` | `"hint"` | Filters published LSP diagnostics by severity (still publishes `[]` to clear markers). |
 | `inlayHints` | `{ kind => Boolean }` | `{}` | Toggles inlay-hint kinds (omitted defaults on; project `.rigor.yml` `lsp.inlay_hints` `false` overrides editor `true`). |
 
-## Inlay Hints (`textDocument/inlayHint`)
+## Inlay Hints
 
-Answers on the open buffer inside `range` with UTF-16 positions (`[]` if unopened, desynced, unparseable, or all kinds off). Never substitutes weaker types when withheld:
+`textDocument/inlayHint` answers on the open buffer inside `range` with UTF-16 positions (`[]` if unopened, desynced, unparseable, or all kinds off). Never substitutes weaker types when withheld:
 - **Type labels:** Withheld for `Dynamic` (`untyped`), types carrying `Dynamic`, `top`, or `bot`. Unions > 3 non-`nil` arms truncate (`+ | …`); labels > 100 chars truncate keeping trailing `?` / `| nil`.
 - **Loops & blocks:** Inside `while`/`until`/`for`/block/lambda, or after `for` in the same local scope, value-precise `variableTypes`/`blockParameterTypes`/`returnTypes` are withheld; inside implicit `Kernel#loop`, all `variableTypes` and `blockParameterTypes` are withheld.
 - **Refresh:** Sends `workspace/inlayHint/refresh` when effective enabled kinds change after config reload (if client supports it).
@@ -56,16 +56,16 @@ Answers on the open buffer inside `range` with UTF-16 positions (`[]` if unopene
 | `returnTypes` | `-> T` after `def` params/name | RBS or inline (`#:`/`# @rbs`) declared, top-level `def`, non-`self` `def`, or `initialize`. |
 | `parameterNames` | `name:` before positional arg | `< 2` positional args, splat/`...`, arg shares name, non-single-class/`Dynamic`/union receiver, disagreeing/rest overloads, `send`/`[]`/writer/operator, or keyword/block args. |
 
-## Code Actions (`textDocument/codeAction`)
+## Code Actions
 
-Filtered by `context.only`; quick fixes act only on `source: "rigor"` diagnostics with string `code` (`qualified_rule`).
+`textDocument/codeAction` responses are filtered by `context.only`; quick fixes act only on `source: "rigor"` diagnostics with string `code` (`qualified_rule`).
 - **Suppression (`quickfix`):** Emits versioned `TextDocumentEdit` (`Suppress <rule> on this line` / `Suppress <rule> in this file`) when buffer version matches, client supports `documentChanges`, file is `.rb`, and rule is in-source-suppressible (never run-level rules or `disable-next-line`). Line action is withheld on multiline literals/heredoc bodies/`\`-continuations/`__END__`/non-`# rigor:disable` comments (file action inserts after BOM/shebang/magic comments).
 - **Rule documentation (`quickfix`):** For built-in rules with `documentation_url`, offers `Open the documentation for <rule>` via `rigor.server.openRuleDocumentation` (`window/showDocument` or `window/showMessage`).
 - **Writing inferred signatures (`refactor.rewrite`):** For undeclared `self`/receiverless `def`s (excluding `initialize`, top-level, private/protected, `untyped` return, inline-annotated), offers `Write the inferred signature of ... to <target>` using `SigGen::Generator` + `Writer` when `context.only` includes `refactor(.rewrite)`, not automatic trigger, buffer matches published version and disk, `effects:` is unset, and client supports `documentChanges` + `changeAnnotationSupport` (+ `create` if target file is missing).
 
-## Definition (`textDocument/definition`)
+## Definition
 
-Answers every site the server can stand behind (`LocationLink[]` if `linkSupport` else `Location[]`), or `null` (every `null` MUST log `definition: null (<reason>) for <uri>` to STDERR).
+`textDocument/definition` answers every site the server can stand behind (`LocationLink[]` if `linkSupport` else `Location[]`), or `null` (every `null` MUST log `definition: null (<reason>) for <uri>` to STDERR).
 
 The reasons are a closed list: `no_target`, `syntax_error`, `buffer_unsynced`, `implicit_local`, `opaque_receiver`, `unknown_self`, `chain_truncated`, `stray_copy`, `singleton_hook`, `external_unknown`, `unsettled_no_definer`, `no_definer`, `refined`, `site_unrecoverable`, `target_moved`, `rbs_site_unavailable`, `generated`.
 
@@ -75,16 +75,16 @@ The reasons are a closed list: `no_target`, `syntax_error`, `buffer_unsynced`, `
   - *Syntactic lane:* Constants, headers, `def` names, and unblocked owned implicit-self calls resolve via fold without typing (`module_function`/self-extending modules union both sides).
   - *Typed lane:* Calls with receivers, blocked/top-level implicit-self calls, and `Foo.new` resolve via cached scope index + `Overrides` (`self` and non-exact receivers widen across project descendants and corpus files; open module includers refuse unless self-extended). `Dynamic`/`top`/`bot`/untraceable receivers → `opaque_receiver`; unknown `self` → `unknown_self`.
 
-## References (`textDocument/references`)
+## References
 
-Answers `Location[]` (`bound` rows from tier-2 name ledger, including `bound` `super` and `def` when `includeDeclaration`, sorted by `(path, offset)`), or `null` (STDERR log + `window/showMessage` notice).
+`textDocument/references` answers `Location[]` (`bound` rows from tier-2 name ledger, including `bound` `super` and `def` when `includeDeclaration`, sorted by `(path, offset)`), or `null` (STDERR log + `window/showMessage` notice).
 - **Targets:** `def` name (outside analysis → `definer.outside-analysis`) or call/attr/compound-write message with single closed family (split family → `site.split-receiver`).
 - **World, deadline, and notices:** Reads corpus text files against current cursor buffer (dirty siblings → `world.unsaved`), typing other files up to a 2 s deadline (excluding cold world/RBS build; cut files → `world.incomplete`). Emits `window/logMessage` (unresolved/unclassified list) and per-`(family, world_token)` `window/showMessage` summary when unresolved rows or unclassified files exist.
 - **Verdict precedence:** `site.unknown-self` → `site.untyped-receiver` → `site.lower-bound-receiver` → `site.plugin-answered` → `site.fragile-flow` → `site.unresolved-class` → `site.split-receiver` → `surface.incomplete-hierarchy` → `surface.open` / `definer.unowned` → `site.forwarding-receiver` / `site.forwarding-super` → `bound` (`site.paired-accessor` for compound write) / `foreign` (downgraded to `surface.incomplete-hierarchy` if `F` computation was cut or open off-`F` module defines it).
 
-## Rename (`textDocument/prepareRename` & `textDocument/rename`)
+## Rename
 
-Renames local variables, parameters, and block parameters of the open buffer when all spellings are classified and unshadowed (`prepareRename`: `{ range, placeholder }` / `null` / refusal; `rename`: versioned `TextDocumentEdit` editing name tokens only, expanding `x:` shorthands to `x: new_name`). Refusals return `RequestFailed` (`-32803`) with `Cannot rename: <first reason> (line <n>) [<code>]` and all `{ code, sites }` reasons in `data`.
+`textDocument/prepareRename` and `textDocument/rename` rename local variables, parameters, and block parameters of the open buffer when all spellings are classified and unshadowed (`prepareRename`: `{ range, placeholder }` / `null` / refusal; `rename`: versioned `TextDocumentEdit` editing name tokens only, expanding `x:` shorthands to `x: new_name`). Refusals return `RequestFailed` (`-32803`) with `Cannot rename: <first reason> (line <n>) [<code>]` and all `{ code, sites }` reasons in `data`.
 
 - **Closed reason codes:** `local.buffer-unsynced`, `client.cannot-apply`, `local.unparsed`, `target.method`, `local.implicit`, `local.anonymous-parameter`, `local.reflective`, `local.keyword-parameter`, `local.named-capture`, `local.unclassified`, `local.new-name-invalid`, `local.new-name-taken`, `local.would-shadow-call`, `local.warning-change`, `local.rebinds`.
 - **`local.reflective`:** Refuses when scope/enclosing scopes invoke `binding`/`local_variables`/`local_variable_*`/`eval`/`*_eval` (with arg), `def` is named after one, program names `TOPLEVEL_BINDING`/`ERB`, or file spells reflective/trace/caller names.

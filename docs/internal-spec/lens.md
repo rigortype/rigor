@@ -40,6 +40,9 @@ Fields: `key` (`<path>:<start_offset>-<end_offset>:<ordinal>`, ephemeral), `kind
 One entry per `(owner, scope, name)` defined in requested files (`module_function` emits both sides; singleton return drops if body touches `self`/`super`/ivars/cvars or returns `owner`).
 
 - **Member fields:** `owner`, `scope`, `name`, `kind` (`method` | `attribute`), `visibility` (common visibility or `null`), `sites`, `also_defined_at` (`[{path, line}]`), `basis` (`contract` | `single_site` | `contested`), `overloads` (`[{rbs, params, block, return}]`).
+  - `params`: `[{name, kind, type}]` (`kind`: `required` | `optional` | `rest` | `post` | `keyreq` | `key` | `keyrest`; `name` is `null` if unnamed; `type` is a slot, with undeclared params reading `dynamic` `provenance: "inferred"` / `cause: "inferred_return_untyped"`), or `null` for `...` / `(?)` / unreadable contracts.
+  - `block`: `{required, type}` (`type` is a slot carrying the block's RBS function type inside braces, e.g. `(::Integer) -> void`), or `null` if none declared/detected (`&blk` or non-nested `yield` without contract emits `{required: false, type: <dynamic>}`; defaulted `?{ (?) -> untyped }` blocks are not read as declared).
+  - `rbs`: `sig-gen` spelling with authored `%a{rigor:v1:…}` annotations first, or `null` if any slot is `unavailable`.
 - **Defaulted inline marks:** `rigor:v1:inferred-signature` is not a contract; `rigor:v1:inferred-return` has `basis: "contract"` with inferred `return` (`unavailable` if `contested`).
 - **Slot states:**
   - `typed`: `{type, provenance, path, from_site}` (`provenance`: `sig` | `inline` | `inferred` | `plugin:<id>` | `library`).

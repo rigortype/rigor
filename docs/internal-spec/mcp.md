@@ -14,7 +14,7 @@ Clients MUST NOT depend on: JSON-RPC error `message` text, tool `description` wo
 rigor mcp [--transport=stdio] [--config=PATH] [--no-skills]
 ```
 
-- `--transport`: `stdio` only (others exit `64`). `--config=PATH`: missing file exits `64` at boot. `--no-skills`: disables § Skills. Runs until stdin EOF (`exit 0`), keeping loaded Ruby/gem code in process across calls.
+- `--transport`: `stdio` only (others exit `64`). `--config=PATH`: missing file exits `64` at boot. `--no-skills`: disables [§ Skills](#skills). Runs until stdin EOF (`exit 0`), keeping loaded Ruby/gem code in process across calls.
 - **Stdio JSON-RPC 2.0:** Newline-delimited JSON on stdin/stdout (no `Content-Length`). Stdout MUST carry only JSON-RPC response lines; logs go to stderr. Requests execute sequentially; every request with a non-null `id` gets one response; notifications (absent/`null` `id`) receive none.
 - **Error resilience:** Invalid JSON (`-32700`), non-objects / invalid `id` (`-32600`), unknown methods (`-32601`), invalid params (`-32602`), and handler/JSON-encoding exceptions (`-32603`) MUST return errors and continue reading (`SystemExit` / `Interrupt` propagate).
 
@@ -32,12 +32,19 @@ Era is chosen **per request with no handshake state**:
 | `server/discover` | — | yes | `supportedVersions`, `capabilities` (`tools.listChanged: false`, `resources`, `extensions["io.modelcontextprotocol/skills"]`), `ttlMs`, `cacheScope: "public"` |
 | `ping` | yes | yes | `{}` (+ 2026-07-28 envelope) |
 | `tools/list` | yes | yes | `{"tools": [...]}` (+ 2026-07-28 envelope & `ttlMs`/`cacheScope`) |
-| `tools/call` | yes | yes | § Tool Calls (+ 2026-07-28 envelope) |
-| `skills/list`, `skills/get`, `resources/list`, `resources/read` | — | yes (unless `--no-skills`) | § Skills (`ttlMs` + `cacheScope: "public"`) |
+| `tools/call` | yes | yes | [§ Tool Results](#tool-results) (+ 2026-07-28 envelope) |
+| `skills/list`, `skills/get`, `resources/list`, `resources/read` | — | yes (unless `--no-skills`) | [§ Skills](#skills) (`ttlMs` + `cacheScope: "public"`) |
 
 `--no-skills` omits `resources` and `extensions` from `server/discover` and returns `-32601` for skills/resources methods.
 
-**Skills (`io.modelcontextprotocol/skills`):** Serves `<gem root>/skills/<name>/{SKILL.md,references/*.md}` via `skill://<name>/...` URIs (valid UTF-8 + YAML frontmatter `description` and `name == <dir>`). Non-null `cursor` on `skills/list` or `resources/list` and unknown `uri` on `skills/get` or `resources/read` return `-32602` (`data.uri`).
+### Skills
+
+Serves `<gem root>/skills/<name>/{SKILL.md,references/*.md}` over `io.modelcontextprotocol/skills` ([ADR-33](../adr/33-mcp-server.md) WD10), with settings `{}` (`directoryRead` not offered; `resources/directory/read` returns `-32601`). Files must be valid UTF-8 and `SKILL.md` must carry YAML frontmatter with string `description` and `name == <dir>`. Non-null `cursor` on `skills/list` or `resources/list` and unknown `uri` on `skills/get` or `resources/read` return `-32602` (`data.uri`). All responses carry the 2026-07-28 envelope, `ttlMs`, and `cacheScope: "public"`:
+
+- **`skills/list`:** `{"skills": [<entry>, ...]}` (no `nextCursor`), where each `<entry>` has `uri` (`skill://<name>/SKILL.md`), `frontmatter` (all-string parsed YAML fields), and `resources` (`SKILL.md` first, each `{uri, digest: "sha256:<64 hex>", size}`).
+- **`skills/get`:** `{"uri": <SKILL.md URI>}` → `{"skill": <entry>}`.
+- **`resources/list`:** `{"resources": [{uri, name, mimeType: "text/markdown", size}, ...]}` (`SKILL.md` named by `name` with `description`; reference files named by path under `skills/`).
+- **`resources/read`:** `{"uri": <served URI>}` → `{"contents": [{"uri", "mimeType": "text/markdown", "text"}]}`.
 
 ## Tools
 
@@ -59,7 +66,7 @@ Era is chosen **per request with no handshake state**:
 
 Non-object `arguments` or missing required args return `-32602`.
 
-### Navigation Tools & Held World
+### Navigation Tools and Held World
 
 `rigor_definition`, `rigor_references`, and `rigor_symbols` return their `navigation/v0` JSON ([`navigation.md`](navigation.md); exit `0`/`1`/`2` with JSON → `isError: false`; exit `64`/`70` or `1` without JSON → `isError: true`). Tool descriptions MUST include the ADR-142 `not_seen` caveats.
 

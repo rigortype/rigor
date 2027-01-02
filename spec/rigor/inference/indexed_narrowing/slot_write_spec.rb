@@ -177,7 +177,7 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
       "a.pop" => :reported, # NoMethodError
       "a.reverse!" => :reported, # 1 here; NoMethodError when a nil element lands on the slot
       "a.delete(5)" => :reported, # NoMethodError when the slot holds 5
-      "a.compact!" => :reported, # 1 here; an earlier nil moves every later element down
+      "a.compact!" => :withheld, # 1: no element is nil afterwards
       "a.push(1)\n    a.push(\"s\")\n    a.push(:t)" => :withheld, # 1: each widening rebinds `a`
       "a.fill(nil)" => :withheld # NoMethodError: a known lost report
     }.each do |write, expected|

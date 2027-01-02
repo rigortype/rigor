@@ -99,8 +99,16 @@ module Rigor
 
       # Whether `selector` on a receiver of type `type` runs a core collection's own method.
       def core_call?(type, selector, scope)
-        carriers?(type) &&
-          members_of(type).none? { |member| UnmodelledUse.project_definer?(scope, carrier_name(member), selector) }
+        carriers?(type) && members_of(type).none? do |member|
+          class_name = carrier_name(member)
+          UnmodelledUse.project_definer?(scope, class_name, selector) ||
+            signed_outside_core?(scope, class_name, selector)
+        end
+      end
+
+      # Whether only a signature outside Ruby's own declares `selector`.
+      def signed_outside_core?(scope, class_name, selector)
+        scope.environment&.rbs_loader&.instance_method_declared_outside_core?(class_name, selector)
       end
 
       # The closed `HashShape` `shape` without the key a literal `delete(:k)` names, or `nil` when the call is no such
@@ -124,7 +132,8 @@ module Rigor
       # `nil` when the call narrows no member (it is no exact remover for the member's class, or its block predicate
       # says nothing about the element). A member the call answers for without change (`compact!` on `Array[Integer]`)
       # still counts as answered: the caller then keeps the precise reading rather than a floored one. With `gradual`,
-      # each type argument the call changes is left `Dynamic`: another holder may put the `nil` back unseen.
+      # each type argument the call changes also takes the `Dynamic[top]` floor: another holder may put the `nil` back
+      # unseen.
       def narrow(type, call_node, scope, gradual: false)
         answered = false
         members = members_of(type).map do |member|
@@ -139,7 +148,9 @@ module Rigor
 
       def soften(member, narrowed)
         args = member.type_args.zip(narrowed.type_args).map do |before, after|
-          before == after ? after : DynamicOrigin.dynamic(after, DynamicOrigin::WITHHELD_MUTATION_FLOOR)
+          next after if before == after
+
+          Type::Combinator.union(after, DynamicOrigin.untyped(DynamicOrigin::WITHHELD_MUTATION_FLOOR))
         end
         Type::Combinator.nominal_of(narrowed.class_name, type_args: args)
       end

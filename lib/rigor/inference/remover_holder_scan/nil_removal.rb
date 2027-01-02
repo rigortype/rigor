@@ -26,8 +26,21 @@ module Rigor
       #   element is left gradual ({RemoverNarrowing.narrow}).
       module NilRemoval
         CARRIERS = %w[Array Hash Set].freeze
-        HOLDING_RESULTS = %w[self self_block holds_self].freeze
-        NEW_RESULTS = %w[fresh fresh_parts holds_self].freeze
+        # The selectors every core collection that has them answers with no result but the ones a block admits
+        # ({.releases_receiver?}, {.new_container?}), by whether the call has a block. An Enumerator holds its receiver
+        # (`a.enum_for(:map!)` writes it), and the block form of a call that answers one does not.
+        SELECTORS = lambda do |&test|
+          names = CARRIERS.flat_map { |class_name| Effects::ObjectEffects::TABLE.selectors(class_name) }.uniq
+          [true, false].to_h do |block|
+            found = names.select do |name|
+              CARRIERS.filter_map { |class_name| Effects::ObjectEffects.row(class_name, name) }
+                      .all? { |row| test.call(row.values("result") - (block ? ["holds_self"] : [])) }
+            end
+            [block, found.to_set.freeze]
+          end.freeze
+        end
+        RELEASING = SELECTORS.call { |results| !results.intersect?(%w[self self_block holds_self]) }
+        COPYING = SELECTORS.call { |results| (results - %w[fresh fresh_parts]).empty? }
         LOCAL_BINDS = [Prism::LocalVariableWriteNode, Prism::LocalVariableOrWriteNode,
                        Prism::LocalVariableAndWriteNode].freeze
         ELEMENT_PATTERNS = [Prism::ArrayPatternNode, Prism::FindPatternNode, Prism::HashPatternNode].freeze
@@ -37,7 +50,7 @@ module Rigor
           run_scoped: true, audit: "nil removal holders",
           reason: "keyed by the body node; the holders are a pure function of the body"
         )
-        private_constant :CARRIERS, :HOLDING_RESULTS, :NEW_RESULTS, :LOCAL_BINDS, :ELEMENT_PATTERNS, :CACHE
+        private_constant :CARRIERS, :SELECTORS, :RELEASING, :COPYING, :LOCAL_BINDS, :ELEMENT_PATTERNS, :CACHE
 
         module_function
 
@@ -59,11 +72,11 @@ module Rigor
           holders.literal.include?(name) || !RemoverHolderScan.unsafe_receiver?(scope, name)
         end
 
-        # Whether the write `node` binds its local to a new container: the call is Ruby's own, on a receiver typed as a
-        # core collection (a `Data` member may be named `values`).
-        def own_answer?(node, scope)
+        # Whether the write `node` binds its local to a new container of type `type` that may hold a `nil`: the call is
+        # Ruby's own, on a receiver typed as a core collection (a `Data` member may be named `values`).
+        def own_answer?(node, type, scope)
           call = RemoverHolderScan.unparenthesised(node.value)
-          call.is_a?(Prism::CallNode) && new_container?(call) &&
+          call.is_a?(Prism::CallNode) && new_container?(call) && nil_inside?(type) &&
             RemoverNarrowing.core_call?(scope.type_of(call.receiver), call.name, scope)
         end
 
@@ -92,20 +105,23 @@ module Rigor
           RemoverNarrowing.members_of(type).all? { |member| RemoverNarrowing.carrier_name(member) == "Array" }
         end
 
-        # The object-effects rows a core collection answers `call` with.
-        def rows(call) = CARRIERS.filter_map { |class_name| Effects::ObjectEffects.row(class_name, call.name) }
+        # Whether a core collection answers `call` with neither itself nor a holder of itself.
+        def releases_receiver?(call) = RELEASING.fetch(ConstructionEscape.given_block?(call)).include?(call.name)
 
-        # Whether no core collection answers `call` with itself or a holder of itself. An Enumerator holds its receiver
-        # (`a.enum_for(:map!)` writes it), so the block form is the one that qualifies.
-        def keeps_receiver?(call)
-          holding = ConstructionEscape.given_block?(call) ? HOLDING_RESULTS - ["holds_self"] : HOLDING_RESULTS
-          rows = rows(call)
-          rows.empty? || rows.any? { |row| row.values("result").intersect?(holding) }
-        end
+        # Whether a core collection answers `call` with a new one, whatever members it shares.
+        def new_container?(call) = COPYING.fetch(ConstructionEscape.given_block?(call)).include?(call.name)
 
-        # Whether `call` on a core collection answers a new one, whatever members it shares.
-        def new_container?(call)
-          !keeps_receiver?(call) && rows(call).all? { |row| (row.values("result") - NEW_RESULTS).empty? }
+        # Whether a type argument, an element or a value of the collection `type` may be `nil`.
+        def nil_inside?(type)
+          RemoverNarrowing.members_of(type).any? do |member|
+            parts = case member
+                    when Type::Nominal then member.type_args
+                    when Type::Tuple then member.elements
+                    when Type::HashShape then member.pairs.values
+                    else []
+                    end
+            parts.any? { |part| Narrowing.narrow_non_nil(part) != part }
+          end
         end
 
         # Whether `pattern` binds the value it matches whole. A local under an array, find or hash pattern binds a part.
@@ -150,23 +166,29 @@ module Rigor
           end
 
           def freeze
-            [@names, @destructured, @literal, @unproven, @shared].each(&:freeze)
+            sets.each(&:freeze)
             super
           end
 
-          # Every local read inside `node` but the receiver of a call that does not keep it.
+          def sets = [@names, @destructured, @literal, @unproven, @shared]
+
+          # The memo audit compares a stored collector with a fresh one.
+          def ==(other) = other.is_a?(Collector) && sets == other.sets
+
+          # Every local read inside `node` but the receiver of a call that releases it.
           def value_held(node)
             return if node.nil?
 
             @names << node.name if node.is_a?(Prism::LocalVariableReadNode)
             @shared << node.name if LOCAL_BINDS.any? { |klass| node.is_a?(klass) }
             skipped = node.receiver if node.is_a?(Prism::CallNode) && local_read?(node.receiver) &&
-                                       !NilRemoval.keeps_receiver?(node)
+                                       NilRemoval.releases_receiver?(node)
             node.rigor_each_child { |child| value_held(child) unless child.equal?(skipped) }
           end
 
           def value_written(node)
             value_held(node.value)
+            # An operator write (`a += x`) makes a new object, and the other writes bind no local.
             return if LOCAL_BINDS.none? { |klass| node.is_a?(klass) }
 
             NilRemoval.results(node.value).each { |result| bind(node.name, result) }

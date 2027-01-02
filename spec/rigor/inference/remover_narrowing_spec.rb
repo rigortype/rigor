@@ -535,12 +535,12 @@ RSpec.describe "collection remover narrowing", type: :runner do
 
     # The element a call's answer keeps is gradual: another name may put the `nil` back.
     {
-      "Array#compact!" => ["mstrs", "compact!", "Array[Dynamic[String]]"],
-      "Array#reject!(&:nil?)" => ["mstrs", "reject!(&:nil?)", "Array[Dynamic[String]]"],
-      "Array#delete(nil)" => ["mstrs", "delete(nil)", "Array[Dynamic[String]]"],
-      "Hash#compact!" => ["mh", "compact!", "Hash[Symbol, Dynamic[String]]"],
-      "Hash#delete(nil)" => ["nil_keyed", "delete(nil)", "Hash[Dynamic[String], Integer]"],
-      "Set#delete(nil)" => ["mset", "delete(nil)", "Set[Dynamic[String]]"]
+      "Array#compact!" => ["mstrs", "compact!", "Array[Dynamic[top] | String]"],
+      "Array#reject!(&:nil?)" => ["mstrs", "reject!(&:nil?)", "Array[Dynamic[top] | String]"],
+      "Array#delete(nil)" => ["mstrs", "delete(nil)", "Array[Dynamic[top] | String]"],
+      "Hash#compact!" => ["mh", "compact!", "Hash[Symbol, Dynamic[top] | String]"],
+      "Hash#delete(nil)" => ["nil_keyed", "delete(nil)", "Hash[Dynamic[top] | String, Integer]"],
+      "Set#delete(nil)" => ["mset", "delete(nil)", "Set[Dynamic[top] | String]"]
     }.each do |form, (reader, call, expected)|
       it "leaves the element gradual under #{form} on what a method answers" do
         expect(types("a = s.#{reader}\na.#{call}\ndump_type(a.dup)")).to eq([expected])
@@ -566,7 +566,54 @@ RSpec.describe "collection remover narrowing", type: :runner do
     }.each do |value, code|
       it "leaves the element gradual in #{value}" do
         prelude = "#{maybe_one}Table = Data.define(:keys, :values)\nclass Array\n  def mine = self\nend"
-        expect(types("#{code}\nb.compact!\ndump_type(b.dup)", prelude)).to eq(["Array[Dynamic[String]]"])
+        expect(types("#{code}\nb.compact!\ndump_type(b.dup)", prelude)).to eq(["Array[Dynamic[top] | String]"])
+      end
+    end
+
+    it "does not nest the floor in an element that already holds it" do
+      expect(types("a = s.mstrs | []\na.compact!\ndump_type(a.dup)")).to eq(["Array[Dynamic[top] | String]"])
+    end
+
+    # Each program is correct: the element is a String, and a floor wrapped around `String` picked the overload, or
+    # the constant answer, of another type.
+    {
+      "a MatchData index" => "a.map { |x| /(x)/.match(x)[1] }",
+      "`Array()`" => "a.map { |x| Array(x).first.upcase }",
+      "`nil ===`" => "puts 1 if nil === a.fetch(0)",
+      "`false |`" => "puts 1 if false | a.fetch(0)",
+      "`== nil`, `nil ==` and `nil?`" =>
+        "puts 1 if a.fetch(0) == nil\nputs 1 if nil == a.fetch(0)\nputs 1 if a.fetch(0).nil?",
+      "`!`, `is_a?` and `NilClass ===`" =>
+        "puts 1 if !a.fetch(0)\nputs 1 if a.fetch(0).is_a?(NilClass)\nputs 1 if NilClass === a.fetch(0)",
+      "`include?`, `any?` and `index`" =>
+        "puts 1 if a.include?(nil)\nputs 1 if a.any?(&:nil?)\nputs 1 if a.index(nil)\nputs 1 if a.all?",
+      "a `case`" => "case a.fetch(0)\nwhen nil then puts 1\nend\ncase a\nin [nil, *] then puts 1\nelse puts 2\nend"
+    }.each do |use, code|
+      it "reports and folds nothing for #{use} on an element left gradual" do
+        source = in_method("a = s.mstrs\na.compact!\n#{code}", maybe_one)
+        expect(rules(source, "", sig: sig).reject { |rule| rule.to_s.start_with?("dump") }).to be_empty
+      end
+    end
+
+    it "folds no test on a Set element or a Hash value left gradual" do
+      source = in_method("t = s.mset\nt.delete(nil)\nt.each { |x| puts 1 if nil === x }\nh = s.mh\nh.compact!\n" \
+                         "h.each_value { |v| p 1 if false | v }\nputs 1 if h.fetch(:a).nil?\nputs 1 if h.value?(nil)",
+                         maybe_one)
+      expect(rules(source, "", sig: sig)).to be_empty
+    end
+
+    it "types a Regexp test of an element left gradual as for any argument" do
+      expect(types("a = s.mstrs\na.compact!\na.each { |x| dump_type(/x/.match?(x)) }\n" \
+                   "a.each { |x| dump_type(/x/ =~ x) }")).to eq(["bool", "Integer?"])
+    end
+
+    {
+      "`<<`" => "a = s.mstrs\na.compact!\na << nil\na.each { |x| x.upcase }",
+      "an index write" => "a = s.mstrs\na.compact!\na[0] = nil\na.each { |x| x.upcase }",
+      "a Hash write" => "h = s.mh\nh.compact!\nh[:z] = nil\nh.each_value { |x| x.upcase }"
+    }.each do |store, code|
+      it "reports a nil #{store} stores in a collection left gradual" do
+        expect(nil_reports(code)).to eq(["call.possible-nil-receiver"])
       end
     end
 
@@ -640,12 +687,36 @@ RSpec.describe "collection remover narrowing", type: :runner do
       source = "class C\n  def one(xs)\n    xs.compact!\n    dump_type(xs.dup)\n  end\n\n  " \
                "def two(xs)\n    n = xs.size\n    xs.compact!\n    dump_type(xs.dup)\n    n\n  end\nend\n"
       signature = "class C\n  def one: (Array[String?]) -> void\n  def two: (Array[String?]) -> Integer\nend\n"
-      expect(dumped_types(source, sig: { "c.rbs" => signature })).to eq(["Array[String]", "Array[Dynamic[String]]"])
+      expect(dumped_types(source, sig: { "c.rbs" => signature }))
+        .to eq(["Array[String]", "Array[Dynamic[top] | String]"])
     end
 
     it "leaves a copy gradual where the project defines the method that made it" do
       expect(types("b = s.mstrs\na = b.map { |x| x }\na.compact!\ndump_type(a.dup)",
-                   "class Array\n  def map = self\nend")).to eq(["Array[Dynamic[String]]"])
+                   "class Array\n  def map = self\nend")).to eq(["Array[Dynamic[top] | String]"])
+    end
+
+    it "leaves a copy gradual where only a signature outside Ruby's own declares the method that made it" do
+      own = { "own.rbs" => "class Array[unchecked out Elem]\n  def dup: () -> self\n  def keep_me: () -> self\nend\n" \
+                           "class Set[unchecked out A]\n  def dup: () -> self\nend\n" }
+      body = "a = s.mstrs.dup\na.compact!\ndump_type(a.dup)\nb = s.mstrs.keep_me\nb.compact!\n" \
+             "dump_type(b.dup)\nc = s.mset.dup\nc.delete(nil)\ndump_type(c.dup)"
+      expect(dumped_types(in_method(body, maybe_one), sig: sig.merge(own)))
+        .to eq(["Array[Dynamic[top] | String]", "Array[Dynamic[top] | String]", "Set[Dynamic[top] | String]"])
+    end
+
+    it "drops the nil from a copy of a Set" do
+      expect(types("a = s.mset.dup\na.delete(nil)\ndump_type(a.dup)")).to eq(["Set[String]"])
+    end
+
+    {
+      "a later write" => "b = s.items",
+      "a write in one arm of an `if`" => "b = s.items if gets"
+    }.each do |place, write|
+      it "forgets that a local held a new container at #{place}" do
+        expect(types("a = s.mstrs\nb = a.dup\n#{write}\nb.compact!\ndump_type(b.dup)"))
+          .to eq(["Array[Dynamic[top] | String]"])
+      end
     end
 
     {
@@ -714,7 +785,7 @@ RSpec.describe "collection remover narrowing", type: :runner do
 
     it "narrows a union of Arrays a multiple assignment reads, which hands on its elements" do
       expect(types("a = gets ? Src.new.mstrs : Src.new.ints\na.compact!\nb, = a\nputs b\ndump_type(a.dup)"))
-        .to eq(["Array[Dynamic[Integer]] | Array[Dynamic[String]]"])
+        .to eq(["Array[Dynamic[top] | Integer] | Array[Dynamic[top] | String]"])
     end
 
     it "keeps a Hash's key type under a one-parameter `nil?` test (guard)" do
@@ -764,7 +835,7 @@ RSpec.describe "collection remover narrowing", type: :runner do
     it "brings the nil back after a store in a block (guard)" do
       expect(types("a = s.mstrs\na.compact!\n1.times { a << nil }\ndump_type(a.dup)\nh = Src.new.mh\nh.compact!\n" \
                    "1.times { h[:k] = nil }\ndump_type(h.dup)"))
-        .to eq(["Array[Dynamic[String]?]", "Hash[Symbol, Dynamic[String]?]"])
+        .to eq(["Array[Dynamic[top] | String | nil]", "Hash[Symbol, Dynamic[top] | String | nil]"])
     end
 
     it "does not bring it back after a store that holds none (control)" do
@@ -786,8 +857,8 @@ RSpec.describe "collection remover narrowing", type: :runner do
 
     # The rescued body's `Dynamic[top]` is issue #4562's, and older than this narrowing.
     {
-      "an `if`" => ["a.compact! if gets", "Array[Dynamic[String]] | Array[String?]"],
-      "a loop" => ["while gets\n  a.compact!\nend", "Array[Dynamic[String]] | Array[String?]"],
+      "an `if`" => ["a.compact! if gets", "Array[Dynamic[top] | String] | Array[String?]"],
+      "a loop" => ["while gets\n  a.compact!\nend", "Array[Dynamic[top] | String] | Array[String?]"],
       "a block" => ["1.times { a.compact! }", "Array[String?]"],
       "a rescued body" => ["begin\n  Integer(gets)\n  a.compact!\nrescue ArgumentError\n  nil\nend", "Dynamic[top]"]
     }.each do |place, (code, expected)|

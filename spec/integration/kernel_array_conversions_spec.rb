@@ -222,9 +222,11 @@ RSpec.describe "Kernel#Array over a value that converts (#4544)", type: :runner 
     expect(dumped("module M; def me = dump_type(Array(self)); end\n")).to eq(unknown)
   end
 
-  it "claims no element where a to_ary reaches the class through a variable" do
-    source = "module M; def to_ary = [1]; end\nclass V; def v = 1; end\nk = V\nk.include(M)\n"
-    expect(dumped("#{source}dump_type(Array(V.new))\n")).to eq(unknown)
+  ["def to_ary = [1]", "def method_missing(*) = [1]"].each do |hook|
+    it "claims no element where `#{hook}` reaches the class through a variable" do
+      source = "module M; #{hook}; end\nclass V; def v = 1; end\nk = V\nk.include(M)\n"
+      expect(dumped("#{source}dump_type(Array(V.new))\n")).to eq(unknown)
+    end
   end
 
   %w[to_a to_ary].each do |hook|

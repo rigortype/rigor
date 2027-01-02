@@ -5,7 +5,6 @@ require "prism"
 require_relative "../source/node_children"
 require_relative "../type"
 require_relative "block_call_timing"
-require_relative "class_body_globals"
 require_relative "deferred_capture_writes"
 require_relative "fresh_frame_blocks"
 require_relative "guard_rebinding"
@@ -432,9 +431,6 @@ module Rigor
       # Issue #1439 — and with a report doubt on `$?` where the body may run after a rescue in it
       # ({LastStatus.doubt_reentered}).
       #
-      # Issue #4508 — and with a global a class body entered with untyped where the body may run after code that
-      # rebinds it ({ClassBodyGlobals.block_entry}).
-      #
       # Issue #2443, #1371 — the block of a call that matches before every yield (`scan`, `gsub`, `sub`, … on a String
       # or untyped receiver, `grep` and `grep_v` with a regex literal) enters with that call's own match edge in place
       # of the entry above ({YieldingMatch}); a match its body runs still rebinds them through the statement-level
@@ -447,7 +443,6 @@ module Rigor
       # other rule here forgets for, enters with the narrowed globals forgotten and marked.
       def block_entry(scope, block_node, call_node = nil)
         operand_scope = scope
-        scope = ClassBodyGlobals.block_entry(scope, block_node, call_node)
         scope = GuardRebinding.block_entry(DeferredCaptureWrites.entry(scope, block_node, call_node), block_node,
                                            call_node)
         return FreshFrameBlocks.entry(scope, call_node) if FreshFrameBlocks.fresh_entry?(call_node, scope)

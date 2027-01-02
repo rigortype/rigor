@@ -5,127 +5,136 @@ require "prism"
 require_relative "../source/node_children"
 require_relative "captured_locals"
 require_relative "dynamic_origin"
+require_relative "element_read_widening"
 require_relative "global_writer_reach"
 require_relative "guard_rebinding"
 require_relative "report_doubt"
 
 module Rigor
   module Inference
-    # Issue #4508 — a `class`, `module` or `class <<` body runs where it is written and reads and writes the one table
-    # of globals, though its locals and its `self` are its own. So the scope after the body binds each global as the
-    # body left it, and a write in the body that may not have run joins the value from before the body.
+    # Issue #4508 — a `class`, `module` or `class <<` body runs where it is written, on the one table of globals. The
+    # body's own scope starts with no global bound, so a read in it is `Dynamic[top]`; this module answers only what the
+    # code after the body reads:
     #
-    # The body's scope starts with no variable ({StatementEvaluator#eval_class_body}). {.enter} binds in it the globals
-    # of the outer scope that the body may change: those it writes itself ({.written}), and those a project method
-    # writes ({GlobalWriterReach.candidates}), which a call in the body may run. Every other global stays unbound there,
-    # as it was before this module, and {.leave} keeps the outer binding for it.
+    # - a global a statement of the body itself assigns (`$x = 5`, in a nested body too) reads as the body left it;
+    # - any other global the body may have changed reads `Dynamic[top]`: one written under a condition, in a loop, a
+    #   block or a compound write, one whose collection the body changes in place, and one a call in the body may reach
+    #   a writer of ({GlobalWriterReach.may_write?});
+    # - every other global keeps its binding, narrowing and marks.
     #
-    # A global {.enter} binds takes a `:class_entry` {ReportDoubt} mark, so nothing is reported in the body over a value
-    # from outside it, and a block that runs later reads it as `Dynamic[top]` ({.block_entry}): `$x = nil; class Foo;
-    # define_method(:go) { $x + 1 }; end; $x = 5; Foo.new.go` is a correct program. The mark ends with the body.
-    #
-    # The frame-local globals (`$~`, `$1`, `$_`, …) cross neither way: Ruby gives a class body a frame of its own.
+    # The globals of the frame (`$_`, `$~` and the match globals) are not the body's to change: it has its own.
     module ClassBodyGlobals
-      REASON = :class_entry
-      # The frame-local globals Ruby lets a program write.
-      FRAME_LOCAL_WRITES = Set[:$_, :$~].freeze
-      EMPTY = Set.new.freeze
-      private_constant :FRAME_LOCAL_WRITES, :EMPTY
+      BODY_NODES = [Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].freeze
+      FRAME_LOCAL = %i[$_ $~].freeze
+      private_constant :BODY_NODES, :FRAME_LOCAL
 
       module_function
 
-      # Runs the block, which evaluates `body` from the scope it is given, for a body written in `outer` that starts
-      # with `fresh`. Answers the body's type, `outer` past the body, and `outer` as a raise in the body may leave it.
-      def through(body, outer, fresh)
-        names = written(body)
-        type, inner = yield enter(outer, fresh, names)
-        [type, leave(outer, inner, names), raised(outer, names)]
-      end
+      # `outer`, the scope before `body`, as the code after it finds it, where `inner` is the scope the body ended with.
+      def past(body, outer, inner)
+        changed = changes(body)
+        scope = changed ? leave(body, outer, inner, changed) : outer
+        writable = GlobalWriterReach.candidates(outer)
+        return scope if writable.empty?
 
-      # The globals a class-like body writes where it runs, in any form, nested class bodies and blocks included. A
-      # `def` in it runs later.
-      def written(body)
-        names = Set.new
-        collect_written(body, names)
-        names.empty? ? EMPTY : names
-      end
+        # The receivers in the body read the globals it starts with, which its own scope does not bind.
+        reading = outer.globals.reduce(inner) do |acc, (name, type)|
+          next acc if acc.global(name)
 
-      # Whether {.written} would answer any.
-      def written?(node)
-        return false if unrun?(node)
-        return true if global_write?(node)
+          acc.with_global(name, changed&.fetch(name, false) ? floor : type)
+        end
+        reading = GuardRebinding::ScanScope.with_scanned_locals(body, reading)
+        writable.reduce(scope) do |acc, name|
+          next acc if changed&.key?(name) || !reaches_writer?(body, name, reading)
 
-        found = false
-        node.rigor_each_child { |child| found ||= written?(child) }
-        found
-      end
-
-      # `fresh`, the scope the body starts with, with the globals of `outer` the body may change. Neither list names a
-      # frame-local one.
-      def enter(outer, fresh, written)
-        names = written | GlobalWriterReach.candidates(outer)
-        names.reduce(fresh) do |acc, name|
-          next acc if outer.global(name).nil?
-
-          copy(name, outer, acc).with_report_doubt([:global, name], REASON)
+          acc.with_global(name, floor)
         end
       end
 
-      # `outer` past a body that ended with `inner`.
-      def leave(outer, inner, written)
-        entered = ReportDoubt.names_with(REASON, :global, outer)
-        inner.globals.reduce(outer) do |acc, (name, type)|
-          next acc if frame_local?(name, outer)
-          next acc unless written.include?(name) || !type.equal?(outer.global(name))
+      # The globals `node` may change where it is written, each with whether it assigns one or only changes its
+      # collection, or nil for none: a `def` in it runs nothing there.
+      def changes(node, names = nil)
+        return names if unrun?(node)
 
-          past = copy(name, inner, acc)
-          entered.include?(name) ? past : ReportDoubt.without_reason([:global, name], REASON, past)
+        if CapturedLocals::NON_LOCAL_WRITE_NODES.include?(node.class)
+          name = node.name
+          (names ||= {})[name] = true if name.start_with?("$") && !FRAME_LOCAL.include?(name)
+        elsif (name = mutated_name(node))
+          (names ||= {})[name] ||= false
+        end
+        node.rigor_each_child { |child| names = changes(child, names) }
+        names
+      end
+
+      def mutated_name(node)
+        receiver = CapturedLocals.mutated_receiver(node)
+        return if receiver.nil?
+
+        receiver = receiver.receiver while element_read?(receiver)
+        receiver.name if receiver.instance_of?(Prism::GlobalVariableReadNode)
+      end
+
+      def element_read?(node)
+        node.instance_of?(Prism::CallNode) && ElementReadWidening::ELEMENT_READERS.include?(node.name)
+      end
+
+      def leave(body, outer, inner, changed)
+        assigned = assigned(body, [])
+        changed.each_key.reduce(outer) do |acc, name|
+          next copy(name, inner, acc) if assigned.include?(name) && inner.global(name)
+
+          acc.with_global(name, floor)
         end
       end
 
-      # `outer` as code after a raise in the body may find it: any write in the body may have run or not.
-      def raised(outer, written)
-        written.reduce(outer) { |acc, name| acc.with_global(name, floor) }
+      # The globals a statement of `body`, or of a body that is its statement, assigns.
+      def assigned(body, names)
+        return names unless body.instance_of?(Prism::StatementsNode)
+
+        body.body.each do |statement|
+          if statement.instance_of?(Prism::GlobalVariableWriteNode) then names << statement.name
+          elsif BODY_NODES.include?(statement.class) then assigned(statement.body, names)
+          end
+        end
+        names
       end
 
-      # The scope a block or lambda body enters with, where the body may run after code that rebinds a global.
-      def block_entry(scope, block_node, call_node)
-        marked = ReportDoubt.names_with(REASON, :global, scope)
-        return scope if marked.empty? || !GuardRebinding.runs_past_rebind?(scope, block_node, call_node)
-
-        marked.reduce(scope) { |acc, name| acc.with_global(name, floor) }
-      end
-
-      # `to` with what `from` holds of the global `name`: its binding, and every mark on it.
+      # `to` with what `from` holds of the global `name`: its binding, its guard record and its marks.
       def copy(name, from, to)
         type = from.global(name)
         record = from.guard_records[[:global, name]]
         bound = to.with_global(name, type)
         bound = bound.with_guarded_global(name, type, record) if record
-        bound = bound.seed_declaration_sourced_global(name, type) if from.declaration_sourced?(:global, name)
-        %i[global reentered].reduce(bound) { |acc, kind| ReportDoubt.restore([kind, name], acc, from) }
+        ReportDoubt.restore([:global, name], bound, from)
       end
 
-      def floor = DynamicOrigin.untyped(DynamicOrigin::WITHHELD_MUTATION_FLOOR)
+      # Whether a call the body runs, spelled in it or in a body it holds, may reach a method that writes `name`.
+      def reaches_writer?(node, name, scope)
+        return false if unrun?(node) || node.instance_of?(Prism::LambdaNode)
+        return true if node.instance_of?(Prism::CallNode) && GlobalWriterReach.may_write?(node, name, scope)
 
-      def frame_local?(name, scope) = FRAME_LOCAL_WRITES.include?(name) || scope.match_data_global?(name)
-
-      def collect_written(node, names)
-        return if unrun?(node)
-
-        names << node.name if global_write?(node)
-        node.rigor_each_child { |child| collect_written(child, names) }
+        found = false
+        node.rigor_each_child { |child| found ||= reaches_writer?(child, name, entry_scope(child, node, scope)) }
+        found
       end
 
-      def global_write?(node)
-        CapturedLocals::NON_LOCAL_WRITE_NODES.include?(node.class) &&
-          CapturedLocals.variable_kind(node.name) == :global && !FRAME_LOCAL_WRITES.include?(node.name)
+      # The scope `child` of `node` is read in: a block's parameters and the locals of a nested body are its own.
+      def entry_scope(child, node, scope)
+        if child.instance_of?(Prism::BlockNode) && node.instance_of?(Prism::CallNode)
+          GuardRebinding::ScanScope.block_scope(node, child, scope)
+        elsif BODY_NODES.include?(node.class)
+          GuardRebinding::ScanScope.with_scanned_locals(child, scope)
+        else
+          scope
+        end
       end
 
       def unrun?(node) = node.instance_of?(Prism::DefNode) || node.instance_of?(Prism::DefinedNode)
 
-      private_class_method :enter, :leave, :raised, :copy, :floor, :frame_local?, :collect_written, :global_write?,
-                           :unrun?
+      def floor = DynamicOrigin.untyped(DynamicOrigin::WITHHELD_MUTATION_FLOOR)
+
+      private_class_method :mutated_name, :element_read?, :leave, :assigned, :copy, :reaches_writer?,
+                           :entry_scope, :unrun?, :floor
     end
   end
 end

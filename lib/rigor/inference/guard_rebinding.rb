@@ -221,18 +221,17 @@ module Rigor
       # earlier one wrote). A block with no owning call is left alone.
       def block_entry(scope, block_node, call_node)
         return scope unless scope.guard_narrowed?
+        return scope.forget_guard_narrowings if block_node.is_a?(Prism::LambdaNode) ||
+                                                block_node.is_a?(Prism::PostExecutionNode)
+        return scope unless call_node.is_a?(Prism::CallNode)
 
-        runs_past_rebind?(scope, block_node, call_node) ? scope.forget_guard_narrowings : scope
-      end
+        if StoredBlockCall.stores_block?(call_node) || deferred_block_call?(call_node) ||
+           FreshFrameBlocks.fresh_entry?(call_node, scope) || call_runs_foreign_code?(call_node, scope) ||
+           may_rebind?(block_node, ScanScope.block_parameter_scope(call_node, block_node, scope))
+          return scope.forget_guard_narrowings
+        end
 
-      # Whether the body of `block_node` may run after code that rebinds a global, on the terms of {.block_entry}.
-      def runs_past_rebind?(scope, block_node, call_node)
-        return true if block_node.is_a?(Prism::LambdaNode) || block_node.is_a?(Prism::PostExecutionNode)
-        return false unless call_node.is_a?(Prism::CallNode)
-
-        StoredBlockCall.stores_block?(call_node) || deferred_block_call?(call_node) ||
-          FreshFrameBlocks.fresh_entry?(call_node, scope) || call_runs_foreign_code?(call_node, scope) ||
-          may_rebind?(block_node, ScanScope.block_parameter_scope(call_node, block_node, scope))
+        scope
       end
 
       # True when `call_node` is one of {DEFERRED_BLOCK_CALLS}, spelled on its literal receiver.

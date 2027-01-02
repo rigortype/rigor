@@ -382,16 +382,6 @@ RSpec.describe Rigor::Inference::ReportDoubt do
       expect(described_class.declines?(node, marked, "call.possible-nil-receiver")).to be(false)
     end
 
-    it "lists and lifts a reason by the kind of variable it marks" do
-      marked = Rigor::Scope.empty.with_report_doubt(%i[local y], :class_entry)
-                           .with_report_doubt(%i[global $x], :class_entry, :typed)
-      expect(described_class.names_with(:class_entry, :global, marked)).to eq(%i[$x])
-      lifted = described_class.without_reason(%i[global $x], :class_entry, marked)
-      expect(lifted.report_doubts).to eq(%i[local y] => Set[:class_entry], %i[global $x] => Set[:typed])
-      bare = described_class.without_reason(%i[local y], :class_entry, lifted)
-      expect(bare.report_doubts.keys).to eq([%i[global $x]])
-    end
-
     it "asks the node itself, not what it is computed from" do
       marked = Rigor::Scope.empty.with_report_doubt(%i[local y], :redo)
       computed = Prism.parse("y = 1; [y]").value.statements.body.last

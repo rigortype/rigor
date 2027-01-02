@@ -4956,7 +4956,7 @@ module Rigor
       # `class Foo; body; end` and `module Foo; body; end`. The class body runs in a fresh scope (Ruby's class scope
       # does not see the outer locals), and the StatementEvaluator pushes a new `ClassFrame` so nested `def`s know their
       # lexical owner. Ruby's class definition does not bind any local in the enclosing scope, so the outer scope takes
-      # only the globals the body left ({ClassBodyGlobals}, issue #4508). The value is the last statement's
+      # only the globals the body changed ({ClassBodyGlobals}, issue #4508). The value is the last statement's
       # (`Constant[nil]` for an empty body).
       #
       # Issue #708 — a ROOTED header (`class ::Rooted::Bar`) re-anchors at the top level, so the frame stack
@@ -9390,12 +9390,9 @@ module Rigor
         fresh = fresh.with_singleton_class_body(singleton_body)
         fresh = fresh.with_match_frame(node.body)
         fresh = stamp_nesting(fresh, new_nesting)
-        type, past, raised = ClassBodyGlobals.through(node.body, scope, fresh) do |entry|
-          sub_eval(node.body, entry, class_context: new_context, lexical_nesting: new_nesting,
-                                     opaque_class: opaque_self)
-        end
-        record_raise_source(node, raised)
-        [type, past]
+        type, inner = sub_eval(node.body, fresh, class_context: new_context, lexical_nesting: new_nesting,
+                                                 opaque_class: opaque_self)
+        [type, ClassBodyGlobals.past(node.body, scope, inner)]
       end
 
       def build_method_entry_scope(def_node) # rubocop:disable Metrics/AbcSize

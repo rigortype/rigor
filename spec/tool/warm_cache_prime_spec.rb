@@ -28,12 +28,12 @@ RSpec.describe "tool/warm_cache_prime.rb" do
     YAML
   end
 
-  it "writes an rbs.environment slot that a subsequent rigor check serves from cache" do
+  it "writes rbs.environment and synthesizer slots that a subsequent rigor check serves from cache" do
     write_project(inline_rbs: true)
     prime = File.expand_path("../../tool/warm_cache_prime.rb", __dir__)
     out, err, status = Open3.capture3(RbConfig.ruby, prime, "lib", chdir: root, stdin_data: "")
     expect(status.exitstatus).to eq(0), "#{out}\n#{err}"
-    expect(out).to include("rbs.environment primed over 1 files (0 hit(s), 1 miss(es), 1 write(s))")
+    expect(out).to include("rbs.environment primed (0 hit(s), 1 miss(es), 1 write(s))")
 
     exe = File.expand_path("../../exe/rigor", __dir__)
     assertion = File.expand_path("../../tool/warm_cache_assertion.rb", __dir__)
@@ -42,6 +42,8 @@ RSpec.describe "tool/warm_cache_prime.rb" do
       chdir: root, stdin_data: ""
     )
     expect(check_status.exitstatus).to eq(0), err
+    expect(err).to match(/plugin\.source_rbs_synthesizer:\s+1 hit, 0 misses, 0 writes/)
+    expect(Dir.glob(File.join(root, ".rigor", "cache", "plugin.source_rbs_synthesizer", "**", "*.entry")).size).to eq(1)
 
     stats_file = File.join(root, "stderr.txt")
     File.write(stats_file, err)
@@ -60,23 +62,28 @@ RSpec.describe "tool/warm_cache_prime.rb" do
     expect(out.string).to include("(1 hit(s), 0 miss(es), 0 write(s))")
   end
 
-  it "aborts when the store never wrote or hit rbs.environment even if an older entry exists on disk" do
+  it "aborts when there are no Ruby files under the target path" do
     write_project
-    stale = File.join(root, ".rigor", "cache", "rbs.environment", "00")
-    FileUtils.mkdir_p(stale)
-    File.write(File.join(stale, "stale.entry"), "old")
+    FileUtils.mkdir_p(File.join(root, "empty"))
 
-    store = instance_double(Rigor::Cache::Store, stats: { hits: 0, misses: 0, writes: 0, by_producer: {} })
-    allow(Rigor::Cache::Store).to receive(:new).and_return(store)
-    runner = instance_double(Rigor::Analysis::Runner)
-    coordinator = instance_double(Rigor::Analysis::Runner::PoolCoordinator, resolve_sequential_environment: nil)
-    allow(Rigor::Analysis::Runner).to receive(:new).and_return(runner)
-    allow(runner).to receive(:send).with(:expand_paths, ["lib"]).and_return(files: [File.join(root, "lib", "foo.rb")])
-    allow(runner).to receive(:send).with(:run_project_pre_passes, expansion: anything)
-    allow(runner).to receive(:instance_variable_get).with(:@pool_coordinator).and_return(coordinator)
-
-    expect { Dir.chdir(root) { WarmCachePrime.run(paths: ["lib"], out: StringIO.new) } }
+    expect { Dir.chdir(root) { WarmCachePrime.run(paths: ["empty"], out: StringIO.new) } }
       .to raise_error(SystemExit)
-      .and output(/rbs\.environment was neither hit nor written/).to_stderr
+      .and output(/no Ruby files under empty/).to_stderr
+  end
+
+  it "aborts when a miss fails to write on disk even if a stale entry exists or @memo hits" do
+    store = Rigor::Cache::Store.new(root: File.join(root, "cache"))
+    allow(store).to receive(:try_write_entry).and_return(false)
+    descriptor = Rigor::Cache::Descriptor.new(
+      configs: [Rigor::Cache::Descriptor::ConfigEntry.new(key: "k", value_hash: "v")]
+    )
+    2.times do
+      store.fetch_or_compute(producer_id: "rbs.environment", params: {}, descriptor: descriptor,
+                             generation_cap: 2) { :env }
+    end
+
+    expect { WarmCachePrime.assert_primed!(store) }
+      .to raise_error(SystemExit)
+      .and output(/rbs\.environment was not primed on disk/).to_stderr
   end
 end

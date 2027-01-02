@@ -769,7 +769,8 @@ jobs:
     name: RBS compatibility (RBS ${{ matrix.rbs }})
     needs: changes
     if: needs.changes.outputs.full == 'true' && needs.changes.outputs.code == 'true'
-    # Blacksmith: one single-threaded process; it leaves a GitHub-hosted runner for the jobs that need its four vCPUs.
+    # Blacksmith: the test run is one single-threaded process (gem installation uses --jobs 4), leaving a
+    # GitHub-hosted runner for the jobs that need its four vCPUs.
     runs-on: blacksmith-2vcpu-ubuntu-2404
     strategy:
       fail-fast: false
@@ -1359,8 +1360,8 @@ jobs:
   # runner's four vCPUs). The timeout is about twice the split CI duration,
   # so a hang or a regression of this kind fails the job instead of running
   # for six hours. 985-1405s by 2026-12-31 (runs 52911999323, 52912083155), the
-  # longest job after the Tests shards, so the parts were split across two jobs
-  # (first four parts, two to a job; now eight, four to a job, below).
+  # longest job after the Tests shards, so the same four parts now run two to
+  # a job.
   acceptance-memo-audit:
     name: Acceptance gates (memo audit, share ${{ matrix.share }}/2)
     needs: changes
@@ -1388,12 +1389,10 @@ jobs:
       # compared (`MemoAudit`), and a key that misses an input raises. A raise surfaces as an `internal analyzer
       # error` diagnostic, so the output is kept; the exit status is the gate. `.rigor.gates.yml` keeps
       # `parameter_inference:` off here, as for the type_of shadow in acceptance-gates: with it on, this step would
-      # take ~2.4x as long (#3324). The split tool cuts eight `--workers 0` processes, four per job (one per vCPU of the
-      # runner), each over a share of `lib/` checked against the whole project, prints each part's output and fails when
-      # any part does. Four parts, two to a job, left two of the runner's four vCPUs idle and ended at 583-855s (run
-      # 53271758145: parts of 855, 583, 750 and 390s), the later half of each job on one or two busy cores.
+      # take ~2.4x as long (#3324). The split tool cuts four `--workers 0` processes, two per job, each over a share of
+      # `lib/` checked against the whole project, prints each part's output and fails when any part does.
       - name: Run the callee-floor memo audit
-        run: bundle exec ruby tool/memo_audit_split.rb --config .rigor.gates.yml --parts 8 --share ${{ matrix.share }}/2 lib
+        run: bundle exec ruby tool/memo_audit_split.rb --config .rigor.gates.yml --parts 4 --share ${{ matrix.share }}/2 lib
 
   # ── 5. Warm-vs-cold diagnostic diff ─────────────────────────────
   # The two self-check variants must agree on every diagnostic.  Any

@@ -20,7 +20,9 @@
 $LOAD_PATH.unshift(File.expand_path("../lib", __dir__))
 require "rigor"
 require "rigor/analysis/runner"
+require "rigor/cache/file_digest"
 require "rigor/cache/store"
+require "rigor/source/project_parse"
 
 # Builds the runner's `rbs.environment` slot for `paths` in `configuration`'s cache store.
 module WarmCachePrime
@@ -31,25 +33,37 @@ module WarmCachePrime
   def run(paths: nil, config_path: nil, out: $stdout)
     configuration = Rigor::Configuration.load(config_path)
     targets = paths && !paths.empty? ? paths : configuration.paths
-    store = Rigor::Cache::Store.new(root: configuration.cache_path)
-    runner = Rigor::Analysis::Runner.new(configuration: configuration, cache_store: store)
-    expansion = runner.send(:expand_paths, targets)
-    files = expansion.fetch(:files)
-    abort("warm_cache_prime: no Ruby files under #{targets.join(', ')}") if files.empty?
-
-    runner.send(:run_project_pre_passes, expansion: expansion)
-    runner.instance_variable_get(:@pool_coordinator).resolve_sequential_environment(source_files: files)
-    counts = assert_primed!(store)
-    out.puts("warm_cache_prime: #{PRODUCER} primed over #{files.size} files " \
-             "(#{counts[:hits]} hit(s), #{counts[:misses]} miss(es), #{counts[:writes]} write(s))")
+    store = Rigor::Cache::Store.new(root: configuration.cache_path, max_bytes: configuration.cache_max_bytes)
+    counts = prime(configuration, store, targets, out)
+    out.puts("warm_cache_prime: #{PRODUCER} primed (#{counts[:hits]} hit(s), " \
+             "#{counts[:misses]} miss(es), #{counts[:writes]} write(s))")
     0
   end
 
+  # Wraps the build in the same run-scoped file-digest and target-ruby contexts `Runner#run` installs so
+  # `plugin.source_rbs_synthesizer` keys match the subsequent `rigor check` instead of leaving orphan entries.
+  def prime(configuration, store, targets, _out)
+    Rigor::Cache::FileDigest.with_run(strict: configuration.cache_validation_strict?) do
+      Rigor::Source::ProjectParse.with_target(configuration.target_ruby) do
+        runner = Rigor::Analysis::Runner.new(configuration: configuration, cache_store: store)
+        expansion = runner.send(:expand_paths, targets)
+        files = expansion.fetch(:files)
+        abort("warm_cache_prime: no Ruby files under #{targets.join(', ')}") if files.empty?
+
+        runner.send(:run_project_pre_passes, expansion: expansion)
+        runner.instance_variable_get(:@pool_coordinator).resolve_sequential_environment(source_files: files)
+        store.evict!
+        assert_primed!(store)
+      end
+    end
+  end
+
+  # Require every miss to have written to disk so a failed write masked by `@memo` cannot pass vacuously.
   def assert_primed!(store)
     counts = store.stats.dig(:by_producer, PRODUCER)
-    return counts if counts && (counts[:hits] + counts[:writes]).positive?
+    return counts if counts && (counts[:hits] + counts[:writes]).positive? && counts[:writes] >= counts[:misses]
 
-    abort("warm_cache_prime: #{PRODUCER} was neither hit nor written (stats: #{store.stats.inspect})")
+    abort("warm_cache_prime: #{PRODUCER} was not primed on disk (stats: #{store.stats.inspect})")
   end
 end
 

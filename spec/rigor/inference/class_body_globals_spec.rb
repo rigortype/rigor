@@ -211,7 +211,7 @@ RSpec.describe Rigor::Inference::ClassBodyGlobals, type: :runner do
 
   it "keeps the narrowing of `$>` past a body that writes no stream, though a method writes `$stdout`" do
     source = "def cap = $stdout = Object.new\n$stdout = Object.new\n" \
-             "if $>.is_a?(File)\n  class Foo; ARGV.size; end\n  dump_type($>)\nend"
+             "if File === $>\n  class Foo; ARGV.size; end\n  dump_type($>)\nend"
     expect(dumps(source)).to eq(["File"])
   end
 

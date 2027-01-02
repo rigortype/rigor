@@ -352,8 +352,8 @@ through that script needs no separate run):
    (read on the full run, so after `gh pr ready`) is not queued until that hold is resolved. A PR
    that changes a skill also needs its `waza` review comment; until one is posted it stays Draft. A
    PR carrying a serious decision stays Draft until the user makes it. A skill with its own landing
-   rule (`rigor-release-prep`, `rigor-dependency-update`) keeps that rule: it marks its PR ready right
-   after creating it, so the CI it waits on is the full run, and the user's explicit go-ahead gates
+   rule (`rigor-release-prep`, `rigor-dependency-update`) keeps that rule: it marks its PR ready once
+   its draft push's CI run has started, so the CI it waits on is the full run, and the user's explicit go-ahead gates
    the queueing (`bin/land-pr` refuses a `release/**` PR without `RIGOR_RELEASE_APPROVED=1`). The review in steps 2–5 still runs.
 
 ## Decisions and the approval queue

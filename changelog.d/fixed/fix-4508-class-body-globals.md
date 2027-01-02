@@ -1,3 +1,3 @@
-- **[inference]** A global variable written in a `class`, `module` or `class <<` body keeps its new value after the body, so correct code no longer reports against the earlier one. ([#4567](https://github.com/rigortype/rigor/pull/4567))
-  - `$x = nil; class Foo; $x = 5; end; $x + 1` reported `undefined method '+' for nil`. A write that may not run, such as one under `if`, now joins with the earlier value.
-  - A body that sets the global to `nil` is now seen too, so `$x = 3; class Foo; $x = nil; end; $x + 1` reports.
+- **[inference]** A global variable written in a `class`, `module` or `class <<` body no longer keeps its earlier type after the body, so correct code no longer reports against the old value. ([#4567](https://github.com/rigortype/rigor/pull/4567))
+  - `$x = nil; class Foo; $x = 5; end; $x + 1` reported `undefined method '+' for nil`. A plain assignment in the body now carries its value out, so a body that sets `$x = nil` is reported on after it.
+  - A global the body may change in another way is untyped after it: a write under a condition, in a loop, a block or `||=`, a change to its collection (`$h[:a] = 1`), or a call that may run a method writing it. A report on such a global after the body may be lost.

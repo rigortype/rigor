@@ -170,6 +170,11 @@ RSpec.describe Rigor::Inference::ClassBodyGlobals, type: :runner do
     end
   end
 
+  it "leaves a global the body changes untyped in the clause that rescues a raise in the body" do
+    source = "$x = nil\nbegin\n  class Foo; $x = 5; raise; end\nrescue StandardError\n  $x + 1\n  dump_type($x)\nend"
+    expect([reports(source), dumps(source)]).to eq([[], [untyped]])
+  end
+
   it "leaves a write in a block, and a class body in one, to the rules for blocks" do
     plain = reports("$x = nil\n1.then { $x = 5 }\n$x + 1")
     expect(reports("$x = nil\nClass.new { $x = 5 }\n$x + 1")).to eq(plain)

@@ -10,20 +10,15 @@ require_relative "../../source/project_parse"
 module Rigor
   module Analysis
     class Runner
-      # Builds and orders every project-level diagnostic stream the {Runner} surfaces — the pre-file
-      # streams (plugin load / prepare, ADR-10 dependency-source, pre-eval, RBS coverage, path errors), the
-      # post-analysis streams (synthesized namespaces, conforms-to, the three reporter drains), and the
-      # final severity stamp.
+      # Builds and orders every project-level diagnostic stream the {Runner} surfaces: the pre-file
+      # streams, the post-analysis streams, and the final severity stamp.
       #
       # Constraint: the relative order of every stream below is the diagnostic output contract — callers
-      # MUST NOT reorder the concatenation in `pre_file_diagnostics` or the post-analysis streams the
-      # {Runner} drains after `analyze_files`.
+      # MUST NOT reorder the concatenations the {Runner} drains.
       #
-      # The collaborator holds the immutable per-run inputs (the configuration and the three mutable
-      # reporter accumulators, which are shared instances the dispatcher records into). The per-run varying
-      # state produced by other passes (the plugin registry, the dependency-source index) is read through
-      # injected reader procs so this collaborator never calls back into the {Runner} and the read happens at
-      # the exact point in the run the original inline read did.
+      # The collaborator holds the immutable per-run inputs; varying per-run state (plugin registry,
+      # dependency-source index, snapshots) is read through injected reader procs so it never calls
+      # back into the {Runner} and each read happens at the original inline point in the run.
       class DiagnosticAggregator # rubocop:disable Metrics/ClassLength
         # @param plugin_registry — reader returning the current {Plugin::Registry} (varies per run).
         # @param dependency_source_index — reader returning the current
@@ -31,22 +26,16 @@ module Rigor
         # @param pool_mode — reader returning the pool-mode flag.
         # @param cached_plugin_prepare_diagnostics — reader returning the prepare-diagnostic snapshot.
         # @param pre_eval_diagnostics_from_scanner — reader returning the pre-eval scanner diagnostics.
-        # @param snapshots — the run's {RunSnapshots} store (ADR-116 WD3), read at row-build time. Its slots'
-        #   shapes, as the rows below read them:
-        #   - `quarantined_signatures` — the `signature_paths:` files skipped because they do not parse
-        #     (`[path, first_error_line]` pairs);
-        #   - `inline_rbs_dropped` (#3811) — `Environment::InlineRbsDrops.derive` triples `[name, reason, detail]`;
-        #   - `signature_standdowns` (#610) — `[path, class_name, existing_arity, incoming_arity,
-        #     existing_file]` tuples, then (#2422) `[path, declaration, nil, nil, cause_file, :member]` ones;
-        #   - `vendored_standdowns` (#1713) — `Environment::RbsLoader#vendored_standdowns`;
+        # @param snapshots — the run's {RunSnapshots} store (ADR-116 WD3), read at row-build time:
+        #   - `quarantined_signatures` — `[path, first_error_line]` pairs of skipped `signature_paths:` files;
+        #   - `inline_rbs_dropped` (#3811) — `Environment::InlineRbsDrops.derive` `[name, reason, detail]` triples;
+        #   - `signature_standdowns` (#610, #2422) — `[path, class, arities, file]` tuples, plus `:member` rows;
+        #   - `vendored_standdowns` (#1713) — `Environment::RbsLoader#vendored_standdowns` entries;
         #   - `env_build_failure` — `[error_class, first_error_line, conflicting_buffer_names]`, or nil;
-        #   - `definition_build_failures` (#696) — `[class_name, error_class, member,
-        #     conflicting_buffer_names, unresolved_type_name_detail, mixin_count, rbs_message]` tuples (#4147 added
-        #     the seventh, RBS's own message without its position; #997 added the fifth
-        #     element — `[token, location, refinement_hint]`, `nil` unless `error_class` is
-        #     `RBS::NoTypeFoundError`; #2440 the sixth, {Environment::RbsLoader#variable_mixin_count});
-        #   - `hkt_scan_failure` (#784) — `[error_class_name, first_message_line, raw_frame_or_nil, stage]`,
-        #     or nil; `stage` is `:scan` or `:overlay` (#791) and picks the row's wording.
+        #   - `definition_build_failures` (#696) — `[class, error, member, buffers, detail, mixins, message]`
+        #     tuples (#997/#2440/#4147 extend slots), or nil;
+        #   - `hkt_scan_failure` (#784) — `[error_class, first_line, frame_or_nil, stage]`, or nil (`:scan`
+        #     or `:overlay` per #791 picks the row's wording).
         def initialize(configuration:, rbs_extended_reporter:, boundary_cross_reporter:, # rubocop:disable Metrics/ParameterLists
                        source_rbs_synthesis_reporter:, plugin_registry:, dependency_source_index:,
                        pool_mode:, cached_plugin_prepare_diagnostics:,
@@ -108,13 +97,9 @@ module Rigor
             expansion.fetch(:errors)
         end
 
-        # ADR-17 slice 1 — surface a `:error` diagnostic for each `pre_eval:` entry whose resolved path
-        # doesn't exist on disk. Loud failure mode (`:error`, not `:warning`): a missing pre_eval path is a
-        # configuration mistake the user must fix before analysis is meaningful.
-        #
-        # Slice 2 adds the `:warning` `pre-eval.parse-error` stream from the pre-pass scanner — accumulated
-        # as `@pre_eval_diagnostics_from_scanner` during {#run} and merged here so both diagnostics flow
-        # through the same severity / ordering pipeline.
+        # ADR-17 slice 1 (`:error`, not `:warning`) — a missing `pre_eval:` path is a configuration
+        # mistake the user must fix before analysis is meaningful. Slice 2 merges the `:warning`
+        # `pre-eval.parse-error` stream from the pre-pass scanner through the same pipeline.
         def pre_eval_diagnostics
           not_found = @configuration.pre_eval.filter_map do |path|
             next if File.file?(path)
@@ -133,11 +118,8 @@ module Rigor
           suppress_pre_eval(not_found + scanned)
         end
 
-        # The ordinary suppression pipeline for the `pre-eval.*` rows: the `# rigor:disable` /
-        # `# rigor:disable-file` comments of the file a row is positioned in (a `pre_eval:` file need not be
-        # under `paths:`, so its comments are read here rather than by per-file analysis) and the project's
-        # `disable:` list. A row positioned at `.rigor.yml` has no Ruby comments (`.yml` is skipped) and answers to
-        # `disable:` only.
+        # Suppression for the `pre-eval.*` rows: the positioned file's `# rigor:disable` comments (a
+        # `pre_eval:` file need not be under `paths:`, so they are read here) plus the `disable:` list.
         # Stream order is the output contract, so survivors are picked out of the original sequence.
         def suppress_pre_eval(diagnostics)
           kept = diagnostics.group_by(&:path).flat_map do |path, group|
@@ -228,11 +210,8 @@ module Rigor
           end
         end
 
-        # ADR-10 § "Budget interaction" / slice 4 — emits one `:warning` per gem whose Walker run hit the
-        # `dependencies.budget_per_gem` cap. The cap is a Walker-side guard rail (slice 4 picks the (α)
-        # semantics from ADR-10 WD4: harvesting stops, the dispatcher behaves exactly as before for
-        # unrecorded methods). The diagnostic names the gem and points the user at the three remediations:
-        # ship RBS, reduce `mode:` from `full` to `when_missing`, or de-list the gem.
+        # ADR-10 slice 4 — one `:warning` per gem whose Walker run hit `dependencies.budget_per_gem`.
+        # Harvesting stops; the diagnostic names the gem and its three remediations.
         def dependency_source_budget_diagnostics
           budget = @configuration.dependencies.budget_per_gem
           dependency_source_index.budget_exceeded.map do |gem_name|
@@ -418,19 +397,13 @@ module Rigor
         end
 
         # An unparseable or declaration-colliding `.rbs` under `signature_paths:` is QUARANTINED so the
-        # rest of the env survives (PR #50; issue #777 extends this to class-vs-module / constant
-        # collisions against bundled RBS), which means the types it declares are silently absent — calls
-        # into them read `Dynamic[top]`, and the run gets *quieter*, not louder. The stderr banner alone
-        # never reached CI:
-        # it is not a diagnostic, so it is absent from `--format json` / SARIF / GitHub annotations / the LSP
-        # and cannot move the exit code. This puts it in the diagnostic stream where every channel sees it.
+        # rest of the env survives (PR #50; #777 extends this to collisions against bundled RBS) — the types
+        # it declares are silently absent and the run gets *quieter*, not louder. The stderr banner never
+        # reached CI, so this puts it in the diagnostic stream where every channel sees it.
         #
-        # Authored `:warning`, not `:error`: an existing green build must not turn red on upgrade, and the
-        # `rbs` gem's own parser moves across versions (ADR-79 keeps Rigor faithful to the project's `rbs`,
-        # so a version bump CAN newly reject a file that used to parse). Rejecting a broken sig set outright
-        # is a *new required discipline* — ADR-50 WD3 routes those through the bleeding-edge overlay, where
-        # the `reject-unparseable-signatures` feature promotes this rule to `:error` for anyone who opts in
-        # (and by default at the next major).
+        # Authored `:warning`, not `:error`: a green build must not turn red on upgrade (ADR-79 keeps Rigor
+        # faithful to the project's `rbs`, so a version bump CAN newly reject a file). ADR-50 WD3 routes
+        # outright rejection through the `reject-unparseable-signatures` bleeding-edge overlay.
         def rbs_quarantined_signature_diagnostics
           quarantined = @snapshots[:quarantined_signatures]
           return [] if quarantined.empty?
@@ -438,13 +411,9 @@ module Rigor
           [build_rbs_quarantined_signature_diagnostic(quarantined)]
         end
 
-        # Issue #3811 — the inline-RBS twin of {#rbs_quarantined_signature_diagnostics}. An annotation the loader
-        # dropped (its rendered RBS does not parse, or it collides with a declaration another source already made)
-        # reads as an annotation that never existed; the stderr banner is not a diagnostic, so this puts it where
-        # every channel sees it. Its own rule, not `rbs.coverage.quarantined-signature`: that one names files under
-        # `signature_paths:`, and these are virtual sources a `reader:` rendered from a `.rb` file.
-        #
-        # Authored `:warning`, for the quarantine's reason: a green build must not turn red on upgrade.
+        # Issue #3811 — the inline-RBS twin of {#rbs_quarantined_signature_diagnostics}: a dropped annotation
+        # reads as one that never existed. Its own rule, not `quarantined-signature` — these are virtual
+        # sources a `reader:` rendered from a `.rb` file. Authored `:warning`, for the quarantine's reason.
         def rbs_inline_dropped_diagnostics
           dropped = @snapshots[:inline_rbs_dropped]
           return [] if dropped.empty?
@@ -452,20 +421,13 @@ module Rigor
           [build_rbs_inline_dropped_diagnostic(dropped)]
         end
 
-        # The twin of {#rbs_quarantined_signature_diagnostics}, one tier louder in consequence. Quarantine
-        # drops ONE unparseable file and keeps the rest of the env; a total build failure — typically a
-        # `signature_paths:` entry redeclaring a constant/class Rigor's bundled RBS already ships, which raises
-        # `RBS::DuplicatedDeclarationError` at resolve — collapses the WHOLE env to nil, so every type-of query
-        # degrades to `Dynamic[top]` and most rules stop firing: the run comes back EMPTY, which reads as clean.
-        # The stderr banner ({RbsLoader#warn_about_env_build_failure_once}) is not a diagnostic, so it never
-        # reached `--format json` / SARIF / CI annotations / the LSP; this puts it in the diagnostic stream so
-        # every channel sees it, and names the conflicting signature files off the raised error's `#decls`.
+        # The twin of {#rbs_quarantined_signature_diagnostics}, one tier louder: a total build failure —
+        # typically a `signature_paths:` entry redeclaring what bundled RBS already ships — collapses the
+        # WHOLE env to nil, so the run comes back EMPTY, which reads as clean. This puts it in the
+        # diagnostic stream so every channel sees it, naming the conflicting files off the error's `#decls`.
         #
-        # Authored `:warning`, not `:error`, for the same reason as its quarantine twin: the conflict is
-        # *typically* between the user's `sig/` and Rigor's OWN bundled RBS, so an `:error` default would let a
-        # Rigor release turn a green build red with zero user change (AGENTS.md § FP discipline). The
-        # `reject-unparseable-signatures` bleeding-edge feature promotes it to `:error` for anyone who opts in
-        # (and by default at the next major).
+        # Authored `:warning`, not `:error`, for the same reason as its quarantine twin (AGENTS.md § FP
+        # discipline); the `reject-unparseable-signatures` bleeding-edge feature promotes it on opt-in.
         def rbs_environment_build_failed_diagnostics
           failure = @snapshots[:env_build_failure]
           return [] if failure.nil?
@@ -473,25 +435,17 @@ module Rigor
           [build_rbs_environment_build_failed_diagnostic(failure)]
         end
 
-        # Issue #696 — the third rung of the same ladder, between its two neighbours by consequence: a
-        # QUARANTINED file removes what one FILE declared, this removes what one CLASS declared, an
-        # ENV-BUILD failure removes everything. `RBS::DefinitionBuilder` raising for a class (typically
-        # `DuplicatedMethodDefinitionError`: two signature sources declaring the same method, e.g. a project
-        # `sig/` carrying a vendored COPY of a bundled plugin's `.rbs`) leaves the class KNOWN but with no
-        # method surface, so every call on it — real methods and typos alike — reads `Dynamic[top]`. When
-        # the collision is on a class others inherit, the whole bundled type universe goes with it: the
-        # observed shape is thousands of stderr warnings, ZERO diagnostics, and exit 0.
+        # Issue #696 — the third rung of the same ladder by consequence: a QUARANTINED file removes what one
+        # FILE declared, this removes what one CLASS declared, an ENV-BUILD failure removes everything. The
+        # class stays KNOWN with no method surface, so every call on it reads `Dynamic[top]` and the run is
+        # quieter, not cleaner.
         #
-        # Not "drop the class to genuinely-unknown" instead. That also removes diagnostics, so it is not
-        # louder; it changes `Dynamic[top]` semantics for every rule that consults `class_known?`; and
-        # `class_known?` reads {Environment::RbsLoader#known_class_names_set}, a different table from the
-        # definition builder, so it would need a new "known but unbuildable" state regardless. The failure
-        # is made REPORTABLE; the class is not made invisible.
+        # Declined: dropping the class to genuinely-unknown instead. That is no louder, changes
+        # `Dynamic[top]` semantics for every `class_known?` consulter, and would need a new "known but
+        # unbuildable" state. The failure is made REPORTABLE; the class is not made invisible.
         #
-        # Authored `:warning`, not `:error`, for the same reason as both neighbours: the collision is
-        # typically between the user's `sig/` and Rigor's OWN bundled RBS, so an `:error` default would let
-        # a Rigor release turn a green build red with no user change (ADR-5 / AGENTS.md § FP discipline).
-        # The `reject-unparseable-signatures` bleeding-edge feature promotes it to `:error`.
+        # Authored `:warning`, not `:error`, for the same reason as both neighbours (ADR-5 / AGENTS.md § FP
+        # discipline); the `reject-unparseable-signatures` bleeding-edge feature promotes it to `:error`.
         def rbs_definition_build_failed_diagnostics
           failures = @snapshots[:definition_build_failures]
           return [] if failures.nil? || failures.empty?
@@ -500,17 +454,9 @@ module Rigor
         end
 
         # Issue #784 — the fourth rung, narrowest consequence: one of the two builds behind
-        # `Environment#hkt_registry` raised instead of building. The `:scan` stage is the implicit HKT scan
-        # over RBS `type` aliases (ADR-20 WD2's `%a{rigor:v1:hkt_register / hkt_define}` overlay AND any
-        # recursive `type` alias in the project's own `.rbs` or an installed `rbs collection`); analysis
-        # proceeds over the PRE-scan registry — bundled builtins (`json::value`, …) plus the plugin overlay
-        # — so a `type` alias that would have registered as a type constructor reads its bound
-        # (`Dynamic[top]`) instead. The `:overlay` stage (#791) is the plugin-manifest aggregation, which
-        # sat ABOVE the seam until the run-owned demands made a raise there abort the run; it degrades one
-        # step further in and one step narrower — the plugin entries are dropped, the `.rbs` scan still
-        # runs. Either way everything else this run reports is unaffected: no class loses its method
-        # surface, no signature file is skipped, the environment builds. That is why this sits LAST on the
-        # ladder, after its three `rbs.coverage.*` siblings above.
+        # `Environment#hkt_registry` raised, so analysis proceeds over the PRE-scan registry and the alias
+        # reads its bound (`Dynamic[top]`) instead. Nothing else this run reports is affected — no class
+        # loses its method surface, no file is skipped — which is why this sits LAST on the ladder.
         def rbs_hkt_scan_failed_diagnostics
           failure = @snapshots[:hkt_scan_failure]
           return [] if failure.nil?
@@ -707,24 +653,13 @@ module Rigor
           )
         end
 
-        # Issue #696. One diagnostic per RUN, not per class: a collision on a widely-inherited class fails
-        # every descendant, and 2,709 rows saying the same thing about one `.rbs` line is noise, not
-        # visibility.
+        # Issue #696 — one diagnostic per RUN, not per class: a collision on a widely-inherited class fails
+        # every descendant, and thousands of rows about one `.rbs` line is noise, not visibility. The "First
+        # failure" clause names the culprit off the error object ({RbsLoader#definition_build_member}), not
+        # its message, so it reads the same on a cache hit.
         #
-        # The failed-class list alone is not actionable, and that is what the "First failure" clause is for.
-        # A duplicate on `::Object#blank?` fails `String`, `Integer`, `Array` and 1,333 more — every name in
-        # that list is a DESCENDANT, and none of them is where the fix goes. The member comes off the error
-        # object rather than out of its message ({RbsLoader#definition_build_member}), so it names the
-        # culprit and reads the same on a cache hit, where every `RBS::Location` has been dumped to a
-        # sentinel. The error class is attributed to that first failure explicitly rather than to all of
-        # them: the per-class memo keeps only the first reason, and one run can mix error classes.
-        #
-        # Issue #1902 — "first" is first by CLASS NAME, not first recorded. The snapshot arrives in demand
-        # order, and that order is a property of the invocation, not of the project: an `--incremental`
-        # recheck records the classes its closure demanded before it unions in the replayed set, and a worker
-        # pool unions per-worker lists in drain order. So the classes are sorted by name and the files
-        # sorted and deduplicated here. Which tuple each class carries is fixed upstream
-        # ({Environment::RbsLoader.definition_build_detail_order}), not here.
+        # Issue #1902 — "first" is first by CLASS NAME, not first recorded: snapshot order is a property of
+        # the invocation, so classes are sorted by name and files sorted and deduplicated here.
         def build_rbs_definition_build_failed_diagnostic(failures)
           failures = failures.sort_by { |failure| failure.first.to_s }
           sample_size = 5
@@ -761,17 +696,10 @@ module Rigor
           end
         end
 
-        # The closing advice follows the FIRST failure's error class: `GenericParameterMismatchError` is two
-        # declarations of one CLASS at different generic arity (#610); `NoTypeFoundError` (issue #997) is
-        # ONE declaration naming a type that does not exist, which "remove the duplicate declaration" sends
-        # its reader after a duplicate that is not there — the fifth tuple element
-        # ({RbsLoader#unresolved_type_name_detail}) is non-nil for exactly that case. Issue #2440 — a
-        # duplicated instance variable, a superclass mismatch, a missing superclass and a type applied to
-        # the wrong arguments each get their own sentence, and when a `virtual:` (inline RBS) buffer is
-        # among the colliding sources the advice never tells the reader to remove it as if it were a file.
-        # Issue #4147 — the duplicate-declaration wording is for the closed list in
-        # {Environment::DefinitionBuildError::DUPLICATE_DECLARATIONS}. Every other error class, known or not
-        # (`RecursiveAncestorError`, `NoMixinFoundError`, …), quotes RBS's own message.
+        # The closing advice follows the FIRST failure's error class (#610, #997, #2440, #4147): each class
+        # gets its own sentence, and when a `virtual:` (inline RBS) buffer is among the colliding sources the
+        # advice never tells the reader to remove it as if it were a file. Every other error class quotes
+        # RBS's own message ({Environment::DefinitionBuildError}).
         def definition_build_advice(failure)
           _, error_class, member, buffers, unresolved, _, message = failure
           inline = Array(buffers).any? { |name| name.to_s.start_with?("virtual:") }
@@ -908,25 +836,15 @@ module Rigor
           "#{sample.join(', ')}#{suffix}"
         end
 
-        # Issue #784 — one `:error` row per run, unlike its three `:warning` `rbs.coverage.*` siblings above.
-        # Those three are typically a collision between the user's OWN `sig/` and Rigor's bundled RBS, so an
-        # `:error` default would let a Rigor release turn a green project red with zero user change (ADR-5
-        # / AGENTS.md § FP discipline) — the reason both stay `:warning` by default. This row has no such
-        # neighbour: post-#783 the scan itself raising is an ANALYZER defect, never something a user's
-        # `sig/` could trigger on its own, so there is no green project this could newly redden. And the
-        # run was already non-zero before this row existed — issue #784's seam is what stopped the raise
-        # from reaching every file as N identical `internal analyzer error` rows in the first place, and
-        # THAT per-file rescue is what `Result#success?` was already reading as a failure; this row only
-        # makes the reason legible.
-        #
-        # One row per RUN, not per file: the scan is one build over the whole `signature_paths:` overlay
-        # (memoised — see {Environment#hkt_registry}), so every file that would have demanded it hit the
-        # exact same failure, and a row per file would say the same thing N times.
+        # Issue #784 — one `:error` row per RUN, not per file: the scan is one memoised build over the whole
+        # overlay ({Environment#hkt_registry}), so every file hit the same failure. `:error`, unlike its
+        # three `:warning` siblings, because post-#783 the scan raising is an ANALYZER defect no user `sig/`
+        # could trigger on its own — and the run was already non-zero via the per-file rescue before this
+        # row made the reason legible.
         #
         # `:rbs_build` (via {CrashSignature::RBS_BUILD_FAILURE_RULES}), not `:check_rule`: the analysis ran
-        # to completion over a DEGRADED type universe — every rule still fired, unlike `:check_rule`'s
-        # whole-file replacement — so a consumer gating on {CrashSignature.discards_file_analysis?} must
-        # keep reading this run's diagnostics rather than refuse it as a crash.
+        # to completion over a DEGRADED universe, so a consumer gating on
+        # {CrashSignature.discards_file_analysis?} must keep reading this run's diagnostics.
         def build_rbs_hkt_scan_failed_diagnostic(failure)
           error_class, first_line, frame, stage = failure
           relative_frame = CrashSignature.relativize_frame(frame)
@@ -952,13 +870,9 @@ module Rigor
             "with the message above."
         end
 
-        # Issue #791 — the overlay stage of the same build, worded for the plugin it came from. The scan
-        # wording would send a user to their `.rbs` for a defect that is not there: what failed is the
-        # aggregation of the loaded plugins' manifest-declared HKT entries, and the message names the
-        # plugin whenever the raise was attributable to one (`Plugin::Registry#hkt_overlay_registry` puts
-        # the id in the message it re-raises). The degradation is narrower than the scan's, so the fallback
-        # sentence differs too: only the plugin entries are missing, and the user's own `.rbs` scan still
-        # ran on top of the bundled registrations.
+        # Issue #791 — the overlay stage of the same build: what failed is the aggregation of the loaded
+        # plugins' manifest-declared HKT entries, and the degradation is narrower (only the plugin entries
+        # are missing), so both the wording and the fallback sentence differ from the scan's.
         def hkt_overlay_failed_message(raised)
           "Building the plugin HKT overlay raised #{raised} Rigor skipped every plugin-declared HKT " \
             "registration and analysed with the bundled ones plus your own `.rbs` overlay, so a type " \
@@ -1148,23 +1062,11 @@ module Rigor
           )
         end
 
-        # ADR-13 slice 3b — drains the per-run {RbsExtended::Reporter} into one diagnostic per accumulated
-        # event:
-        #
-        # - `dynamic.rbs-extended.unresolved` for every annotation payload the parser could not turn into a
-        #   {Rigor::Type}. Surfaces typos and references to plugin-supplied names the project did not
-        #   enable.
-        # - `dynamic.shape.lossy-projection` for every shape-projection type function (`pick_of`, …) applied
-        #   to a carrier that loses precision (anything other than `HashShape` / `Tuple`).
-        # - `dynamic.rbs-extended.hkt-directive-invalid` for every malformed ADR-20 `rigor:v1:hkt_register` /
-        #   `rigor:v1:hkt_define` the directive parser declined (issue #785).
-        # - `dynamic.rbs-extended.deprecated-form` for every annotation still written in a deprecated spelling
-        #   (ADR-109 WD3).
-        #
-        # All four are authored `:info`; the severity profile re-stamps them per project taste. Every stream
-        # carries its `(path, line, column)` already flattened off the annotation's `RBS::Location`, because
-        # all four cross the pool drain channel (see {RbsExtended::Reporter}); an entry with no position
-        # falls back to `.rigor.yml`-style file-level attribution.
+        # ADR-13 slice 3b — drains the per-run {RbsExtended::Reporter} into one `:info` diagnostic per
+        # accumulated event (`rbs-extended.unresolved`, `shape.lossy-projection`,
+        # `rbs-extended.hkt-directive-invalid` (#785), `rbs-extended.deprecated-form` (ADR-109 WD3)); the
+        # severity profile re-stamps them per project taste. Every stream carries its `(path, line, column)`
+        # flattened off the annotation's `RBS::Location` for the pool drain channel.
         def rbs_extended_reporter_diagnostics
           unresolved_payload_diagnostics + lossy_projection_diagnostics + hkt_directive_diagnostics +
             deprecated_form_diagnostics
@@ -1318,16 +1220,9 @@ module Rigor
         end
 
         # ADR-10 slice 5c — drains the per-run {DependencySourceInference::BoundaryCrossReporter} into
-        # `dynamic.dependency-source.boundary-cross` `:info` diagnostics. Each event flags a call site
-        # where RBS dispatch produced a concrete answer AND a `mode: :full` opt-in gem's source catalog
-        # ALSO contains an entry for the same `(class_name, method_name)` — i.e., both contracts have an
-        # opinion. RBS still wins on the dispatch result; the diagnostic is purely advisory so the user can
-        # verify the two contracts haven't drifted.
-        #
-        # Severity profile re-stamps the rule per project taste. The diagnostic carries no `path` / `line`
-        # / `column` because the crossing is per-method-per-gem, not per-call-site — the diagnostic anchors
-        # at `.rigor.yml` like the other `dependency-source.*` diagnostics that report on opt-in
-        # configuration.
+        # advisory `:info` diagnostics: both RBS and a `mode: :full` gem's catalog have an opinion on the
+        # same method, and RBS wins on dispatch. Anchored at `.rigor.yml` — the crossing is
+        # per-method-per-gem, not per-call-site.
         def boundary_cross_diagnostics
           return [] if @boundary_cross_reporter.empty?
 
@@ -1345,31 +1240,17 @@ module Rigor
           end
         end
 
-        # Issue #959 — surfaces the {Plugin::IoBoundary} refusal history each loaded plugin accumulated over
-        # the whole run (prepare AND every per-file call: `#io_boundary` is memoised per plugin instance, so
-        # one boundary sees both). `TrustPolicy#allow_read?` stays `File.absolute_path`-only per ADR-2 — a
-        # project rooted under a symlink (macOS' `/tmp` → `/private/tmp` is the common case) can have every
-        # plugin read fall outside its own read roots with nothing said about it. One `:info` row per plugin
-        # that hit this, never one per path, naming the count and the first path so the row stays legible on
-        # a plugin that walked a whole out-of-scope subtree.
+        # Issue #959 — one `:info` row per plugin whose {Plugin::IoBoundary} refused reads, naming the count
+        # and the first path. `TrustPolicy#allow_read?` stays `File.absolute_path`-only per ADR-2, so a
+        # project rooted under a symlink can have every plugin read refused with nothing said about it.
         #
-        # Positioned here, in `#pre_file_diagnostics`'s post-analysis sibling list (called from
-        # `Runner#assemble_run_diagnostics`, which only runs on an ADR-45 cache MISS): the refusal history is
-        # a function of the plugin code and the resolved paths for THIS configuration, so it is deterministic
-        # across runs of the same inputs and the row that lands in a miss's cached diagnostics blob is the
-        # row a later warm HIT correctly re-serves — the same regeneration contract every other stream
-        # aggregated in `#pre_file_diagnostics` / `#assemble_run_diagnostics` already relies on (see
-        # `docs/type-specification/diagnostic-policy.md` § "Run-level rows and the record-and-validate
-        # cache"). It is also never routed through `IncrementalSession`'s per-file cache (`#788`): that cache
-        # holds only `Runner#per_file_diagnostics`, and this row is not part of that stream.
+        # Cached like the other run-level rows: the refusal history is deterministic for the configuration,
+        # so a later warm HIT correctly re-serves the MISS's row, and it never routes through
+        # `IncrementalSession`'s per-file cache (#788).
         #
-        # Two sources (issue #1900), summed per plugin: the coordinator-side registry's own boundaries — where
-        # a sequential run, and the pool's no-worker fallback, made every read — and `pooled_trust_refusals`,
-        # what a pooled run drained from its pre-fork parent session and every worker
-        # ({Runner::PoolCoordinator#merge_trust_refusals}). The count is per refused ATTEMPT, as
-        # `--workers 0` always counted it; the pool drains the parent's `#prepare` refusals before forking and
-        # each worker reports only what it added, so the workers, which inherit the parent's boundaries, do
-        # not count them again. Rows follow registry
+        # Two sources (issue #1900), summed per plugin: the coordinator-side registry's own boundaries and
+        # `pooled_trust_refusals` ({Runner::PoolCoordinator#merge_trust_refusals}). The count is per refused
+        # ATTEMPT; workers report only what they added so nothing is double-counted. Rows follow registry
         # (plugin load) order, which every mode shares.
         def plugin_trust_refusal_diagnostics
           return [] if plugin_registry.empty?
@@ -1381,47 +1262,25 @@ module Rigor
           end
         end
 
-        # Issue #1051 — the run-scoped plugin disclosures ({Plugin::Base#disclose_once}), the run's
-        # project-global notices about its own inputs. Three sources feed one table:
+        # Issue #1051 — the run-scoped plugin disclosures ({Plugin::Base#disclose_once}): three sources
+        # (coordinator registry, de-duplicated `pooled_run_disclosures`, replayed `served_run_disclosures`
+        # per #2020) feed one table keyed `[plugin id, key]`, first registration wins, so a run emits one
+        # row per pair no matter how many workers reached it.
         #
-        # - the coordinator-side registry, which is where a SEQUENTIAL run's `#prepare` and per-file hooks
-        #   ran; and
-        # - `pooled_run_disclosures`, the pool coordinator's already-de-duplicated collection from the
-        #   pre-fork parent session and every worker payload; and
-        # - `served_run_disclosures` (#2020), the rows an incremental recheck replays for the files it served
-        #   from cache, since their per-file hooks did not run.
-        #
-        # All are keyed `[plugin id, key]` and the first registration of a pair wins, so a run emits one
-        # row per pair no matter how many plugin instances (workers) reached it — the #1051 bug, where a
-        # per-instance `@emitted` flag produced one row per WORKER.
-        #
-        # The emitted order is `(registry position, key)`, NOT registration order: a worker's slice
-        # determines which instance registers a key first, so registration order is a function of
-        # `--workers N` and would make a pooled run's stream differ from a sequential one's even with the
-        # duplicates gone. Registry position is the plugin load order (topological by `consumes:`), which
-        # both modes share.
-        #
-        # Position is `.rigor.yml:1:1` for every row; see {Plugin::Base#disclose_once} for why that and not
-        # the first analysed file. A positioned batch ({Plugin::Base#emit_once}) shares the table but not
-        # this stream — see {#plugin_run_emission_diagnostics}.
+        # Emitted order is `(registry position, key)`, NOT registration order — registration order is a
+        # function of `--workers N`, while registry position (plugin load order) is what both modes share.
+        # Every row sits at `.rigor.yml:1:1` (see {Plugin::Base#disclose_once}); positioned batches
+        # ({Plugin::Base#emit_once}) share the table but not this stream.
         def plugin_run_disclosure_diagnostics
           ordered_run_disclosure_records
             .reject { |record| record.key?(:diagnostics) }
             .map { |record| run_disclosure_diagnostic(record) }
         end
 
-        # Issue #1060 — the positioned batches ({Plugin::Base#emit_once}) from the same table, de-duplicated
-        # by the same `[plugin id, key]` identity over the same sources, so the first registration of a key
-        # wins whole and a batch is never merged row by row across workers. Unlike a disclosure, every row
-        # keeps the position the plugin gave it; the engine only stamps `source_family: "plugin.<id>"`, the
-        # same stamp a `#diagnostics_for_file` row gets, so a baseline keyed to the row's own file and
-        # qualified rule matches it before and after a plugin moves onto this channel.
-        #
-        # Order is `(registry position, key)` and then the batch's own row order — the same
-        # `--workers`-independent order the disclosure stream uses. The runner appends this stream right
-        # after the per-file stream rather than into the run-level block: these rows are about files, and
-        # the files they name are usually not among the analysed targets (a view template), so there is no
-        # file slot to splice them into.
+        # Issue #1060 — the positioned batches ({Plugin::Base#emit_once}) from the same table: first
+        # registration of a key wins whole, every row keeps the plugin's position, and the engine only
+        # stamps `source_family: "plugin.<id>"`. Appended after the per-file stream, not in the run-level
+        # block — these rows are about files, usually not analysed targets, so there is no file slot.
         def plugin_run_emission_diagnostics
           ordered_run_disclosure_records
             .select { |record| record.key?(:diagnostics) }

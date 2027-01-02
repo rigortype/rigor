@@ -32,8 +32,8 @@ module Rigor
           rows = CARRIERS.filter_map { |class_name| Effects::ObjectEffects.row(class_name, name) }
           [name, rows.flat_map { |row| row.values("result") }.freeze]
         end.freeze
-        # The selectors of {.releases_receiver?}, by whether the call has a block. An Enumerator
-        # holds its receiver (`a.enum_for(:map!)` writes it), and the block form of a call that answers one does not.
+        # The selectors of {.releases_receiver?}, by whether the call has a block. An Enumerator holds its receiver
+        # (`a.enum_for(:map!)` writes it), and the block form of a call that answers one does not.
         RELEASING = {
           true => RESULTS.reject { |_, results| results.intersect?(%w[self self_block]) }.keys.to_set.freeze,
           false => RESULTS.reject { |_, results| results.intersect?(%w[self self_block holds_self]) }.keys.to_set.freeze

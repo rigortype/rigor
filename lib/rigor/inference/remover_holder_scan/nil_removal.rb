@@ -32,16 +32,14 @@ module Rigor
           rows = CARRIERS.filter_map { |class_name| Effects::ObjectEffects.row(class_name, name) }
           [name, rows.flat_map { |row| row.values("result") }.freeze]
         end.freeze
-        # The selectors of {.releases_receiver?} and {.new_container?}, by whether the call has a block. An Enumerator
+        # The selectors of {.releases_receiver?}, by whether the call has a block. An Enumerator
         # holds its receiver (`a.enum_for(:map!)` writes it), and the block form of a call that answers one does not.
         RELEASING = {
           true => RESULTS.reject { |_, results| results.intersect?(%w[self self_block]) }.keys.to_set.freeze,
           false => RESULTS.reject { |_, results| results.intersect?(%w[self self_block holds_self]) }.keys.to_set.freeze
         }.freeze
-        COPYING = {
-          true => RESULTS.select { |_, found| (found - %w[fresh fresh_parts holds_self]).empty? }.keys.to_set.freeze,
-          false => RESULTS.select { |_, found| (found - %w[fresh fresh_parts]).empty? }.keys.to_set.freeze
-        }.freeze
+        # A call of these with no block may answer an Enumerator, on which no remover runs.
+        COPYING = RESULTS.select { |_, results| (results - %w[fresh fresh_parts holds_self]).empty? }.keys.to_set.freeze
         LOCAL_BINDS = [Prism::LocalVariableWriteNode, Prism::LocalVariableOrWriteNode,
                        Prism::LocalVariableAndWriteNode].freeze
         ELEMENT_PATTERNS = [Prism::ArrayPatternNode, Prism::FindPatternNode, Prism::HashPatternNode].freeze
@@ -110,7 +108,7 @@ module Rigor
         def releases_receiver?(call) = RELEASING.fetch(ConstructionEscape.given_block?(call)).include?(call.name)
 
         # Whether a core collection answers `call` with a new one, whatever members it shares.
-        def new_container?(call) = COPYING.fetch(ConstructionEscape.given_block?(call)).include?(call.name)
+        def new_container?(call) = COPYING.include?(call.name)
 
         # Whether a type argument, an element or a value of the collection `type` may be `nil`.
         def nil_inside?(type)

@@ -210,7 +210,7 @@ RSpec.describe "bin/muse-lane" do
     File.write(File.join(root, "gh-base"), "gone\n")
     out, err, status = run_script("--review", "55", "--dry-run")
 
-    expect([status.exitstatus, out, err]).to match([2, "", include("cannot fetch the base branch gone")])
+    expect([status.exitstatus, out, err]).to match([2, "", include("cannot read the base branch gone")])
 
     FileUtils.rm(File.join(root, "gh-base"))
     git(author, "checkout", "--quiet", "--orphan", "unrelated")
@@ -218,6 +218,26 @@ RSpec.describe "bin/muse-lane" do
     out, err, status = run_script("--review", "55", "--dry-run")
 
     expect([status.exitstatus, out, err]).to match([2, "", include("cannot compute the merge base")])
+  end
+
+  it "writes no ref, which every worktree of the clone shares and a second launch could hold locked" do
+    refs = git(work, "for-each-ref")
+    _out, err, status = run_script("--review", "55", "--dry-run")
+
+    expect(status.exitstatus).to eq(0), err
+    expect(git(work, "for-each-ref")).to eq(refs)
+  end
+
+  it "stops when the PR's head is missing on origin or its base branch reads empty" do
+    git(author, "push", "--quiet", "origin", ":refs/pull/55/head")
+    _out, err, status = run_script("--review", "55", "--dry-run")
+
+    expect([status.exitstatus, err]).to match([2, include("cannot fetch the base branch master and the head")])
+
+    File.write(File.join(root, "gh-base"), "")
+    _out, err, status = run_script("--review", "55", "--dry-run")
+
+    expect([status.exitstatus, err]).to match([2, include("cannot read the head and base branch of PR 55")])
   end
 
   it "stops when the base branch already contains the PR's head" do

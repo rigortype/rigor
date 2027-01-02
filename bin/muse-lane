@@ -198,7 +198,7 @@ standard_path() {
   return 1
 }
 
-head_sha='' base_ref='' base_sha='' closing='' contract_changed=0 strong_path='' tier_line=''
+head_sha='' base_ref='' base_tip='' base_sha='' closing='' contract_changed=0 strong_path='' tier_line=''
 if [[ -n $review_pr ]]; then
   command -v gh >/dev/null 2>&1 || die 'gh not found'
   head_sha=$(gh pr view "$review_pr" --json headRefOid --jq .headRefOid 2>/dev/null) || die "cannot read PR $review_pr"
@@ -245,15 +245,18 @@ if [[ -n $review_pr ]]; then
 fi
 
 # The base is the commit the branch forked from. The PR's `baseRefOid` can be newer, and a diff against it
-# shows other PRs' changes reversed. Fetch first, under --dry-run too: a stale base branch gives an older
-# fork point, and the head is needed locally for the merge base and for the worktree cut at it.
+# shows other PRs' changes reversed. Fetch first, under --dry-run too: the merge base needs both commits
+# locally, and the worktree is cut at the head. The fetch writes no ref, because every worktree of the clone
+# shares origin/* and two launches at once would fail on its lock; the base tip comes from ls-remote instead.
 if [[ -n $review_pr ]]; then
-  git fetch --quiet origin "+refs/heads/$base_ref:refs/remotes/origin/$base_ref" "refs/pull/$review_pr/head" ||
+  base_tip=$(git ls-remote --exit-code origin "refs/heads/$base_ref" | cut -f 1) ||
+    die "cannot read the base branch $base_ref of PR $review_pr from origin"
+  git fetch --quiet --no-tags --refmap= --no-write-fetch-head origin "refs/heads/$base_ref" "refs/pull/$review_pr/head" ||
     die "cannot fetch the base branch $base_ref and the head of PR $review_pr"
-  base_sha=$(git merge-base "refs/remotes/origin/$base_ref" "$head_sha") ||
-    die "cannot compute the merge base of origin/$base_ref and $head_sha, the head of PR $review_pr"
+  base_sha=$(git merge-base "$base_tip" "$head_sha") ||
+    die "cannot compute the merge base of $base_ref ($base_tip) and $head_sha, the head of PR $review_pr"
   [[ $base_sha != "$head_sha" ]] ||
-    die "origin/$base_ref already contains $head_sha, the head of PR $review_pr (merged?); there is no diff to review"
+    die "$base_ref already contains $head_sha, the head of PR $review_pr (merged?); there is no diff to review"
 fi
 
 # The lane and reviewer floors live in the repository docs; this names where, instead of copying rules that

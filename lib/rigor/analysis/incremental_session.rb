@@ -19,19 +19,12 @@ require_relative "../source/project_parse"
 
 module Rigor
   module Analysis
-    # ADR-46 slice 2 — the in-memory incremental orchestrator that composes the recorded dependency graph
-    # ({Runner#file_dependents}), the affected closure ({Incremental.affected}), and the subset-analysis hook
-    # ({Runner} `analyze_only:`) into a working incremental re-check.
+    # ADR-46 slice 2 — the in-memory incremental orchestrator: dependency graph, affected closure, and the
+    # subset-analysis hook (`analyze_only:`) composed into a working incremental re-check.
     #
-    # `#baseline` runs a full analysis with dependency recording and keeps, per analyzed file, its
-    # diagnostics (the cache), its content digest, and the per-file source set (to maintain the dependents
-    # index across rounds). `#recheck` digests the files again, computes the changed set ΔF, re-analyzes
-    # only `ΔF ∪ dependents[ΔF]`, and serves every other analyzed file from the cache — the body tier.
-    #
-    # The invariant the verify harness (and the spec) assert: `#recheck`'s merged diagnostics are
-    # byte-identical to a full `--no-cache` re-analysis of the edited tree, in the same order (#1524; the gate
-    # itself compares sorted sets). The `--verify-incremental` gate runs this engine; `#run_incremental` adds the
-    # snapshot persistence that `--incremental` uses.
+    # `#recheck` re-analyzes only the affected closure and serves the rest from cache. The verify harness
+    # asserts its merged diagnostics are byte-identical to a full `--no-cache` re-analysis (#1524).
+    # `#run_incremental` adds the snapshot persistence that `--incremental` uses.
     # The class-length budget is relaxed: this is one cohesive orchestrator of the incremental state
     # (per-file diagnostics cache, the file-level / symbol-level / negative dependency graphs, and the ADR-85
     # seed bundles), clearer read together than split across micro-classes that would all share the same ivars.
@@ -68,22 +61,15 @@ module Rigor
       #   Runner. Long-lived callers and specs can use this to avoid rebuilding the same RBS universe for
       #   every baseline / recheck / oracle run.
       # @param cache_store — ADR-85 WD1 — the persistent cache each internal Runner
-      #   exposes to the RBS-env and plugin-producer tiers. A cross-process `--incremental` recheck otherwise
-      #   rebuilt a fresh runner with no store, so every plugin `#prepare` producer (the ADR-9/#74/ADR-60 WD3
-      #   record-and-validate caches) recomputed per invocation — 86% of a Rails warm incremental. Threading
-      #   the store lets those producers serve from disk. `nil` (the default) preserves the pre-#85 behaviour
-      #   the specs assert; the whole-run ADR-45 result cache stays disabled on these runs
-      #   (`Runner#run_result_cacheable?` excludes `record_dependencies` / `analyze_only`).
+      #   exposes to the RBS-env and plugin-producer tiers, so cross-process rechecks serve plugin `#prepare`
+      #   producers from disk instead of recomputing them. `nil` (the default) preserves the pre-#85 behaviour
+      #   the specs assert; the whole-run ADR-45 result cache stays disabled on these runs.
       # @param plugin_requirer — optional gem-require hook threaded into each internal Runner
       #   (mirrors {Runner}'s parameter). nil (the default, and what the CLI passes) uses `Kernel.require`;
       #   embedders and specs inject a fake so a test plugin registers without touching the real load path.
-      # @param workers — ADR-46 — the resolved fork-pool worker count threaded into every internal
-      #   analyzer, so a `--incremental` recheck's closure re-analysis parallelises exactly like the standard
-      #   `check` path (the recon's audit: `--workers` / `RIGOR_RACTOR_WORKERS` / `parallel.workers:` were
-      #   silently ignored because `build_runner` passed no `workers:`). 0 (the default, and what the specs and
-      #   `--verify-incremental` gate use) keeps the sequential recording path bit-for-bit unchanged. The fork
-      #   pool records each worker's cross-file reads and marshals them back (PoolCoordinator), so the
-      #   dependency graph a pooled recheck rebuilds equals the sequential one.
+      # @param workers — ADR-46 — the fork-pool worker count threaded into every internal
+      #   analyzer. 0 (the default) keeps the sequential recording path bit-for-bit unchanged; a pooled
+      #   recheck rebuilds the same dependency graph via PoolCoordinator marshaling.
       def initialize(configuration:, paths: nil, environment: nil, cache_store: nil, plugin_requirer: nil, # rubocop:disable Metrics/ParameterLists,Metrics/AbcSize,Metrics/MethodLength
                      workers: 0, buffer: nil, explain: false, on_file_indexed: nil)
         @configuration = configuration
@@ -402,25 +388,16 @@ module Rigor
         end
       end
 
-      # The frozen set of files a #recheck must re-analyse: the symbol/ancestry-granularity closure of the
-      # changed files (slice 4), the added files themselves, the consumers of any symbol / class that
-      # *appeared* in a changed OR added file (slice 3 — a now-defined `call.unresolved-toplevel` target or
-      # `def.override-*` ancestor), and the consumers of every removed file (which now miss what it
-      # provided). An added file has no before-state, so all its symbols / classes appear.
+      # The frozen set of files a #recheck must re-analyse: symbol/ancestry closure of the changed files
+      # (slice 4), the added files, the consumers of any symbol / class that *appeared* in a changed OR added
+      # file (slice 3), and the consumers of every removed file. An added file has no before-state, so all
+      # its symbols / classes appear.
       #
-      # ADR-67 WD6c lift — `param_files` / `param_pairs` are the callee files (and their `[file, symbol]`
-      # pairs) whose inferred-param seeds moved since the snapshot. Their text is unchanged, so they enter
-      # the closure here: the files themselves re-analyse (their in-body diagnostics were computed under the
-      # old seeds), and their pairs join the SYMBOL fan-out — a seed change shifts the callee's inferred
-      # return exactly the way a body edit does, so it reuses the same audited dependents machinery. The
-      # pairs join AFTER the ADR-89 WD2 behavioural-stability pruning: that gate re-evaluates returns under
-      # the snapshot's OLD seeds, which is the wrong oracle for a pair whose seeds are the thing that moved.
+      # ADR-67 WD6c lift — `param_files` / `param_pairs` join here: the callee files re-analyse and their
+      # pairs join the symbol fan-out, after the ADR-89 WD2 pruning (which evaluates under the snapshot's seeds).
       #
-      # Issue #1536 (ADR-89 WD1 amendment) — every gate in {#gated_closure} reads the RUBY side of a file. What a
-      # source-RBS synthesizer derives from its comments reaches the environment as a `virtual:` buffer, and a
-      # reader of that RBS records no edge to the file it came from (an `attr_reader :name #: String` consumer
-      # records none at all), so no dependent set can bound who read it. An edit that moved it re-analyses the
-      # whole project — what a `sig/` edit already costs through the snapshot fingerprint.
+      # Issue #1536 — an edit that moved synthesized RBS re-analyses the whole project: RBS readers record
+      # no edge to the file it came from, so no dependent set can bound them.
       def affected_closure(changed, added, removed, param_files = Set.new, param_pairs = Set.new)
         @stale_plugin_readers = plugin_read_affected | disclosure_refreshers(removed)
         # Issue #3180 — a recheck that passed the gate and then re-baselined absorbed nothing: start without it.
@@ -456,14 +433,9 @@ module Rigor
       def gated_closure(changed, added, removed, param_files, param_pairs)
         scan = changed + added
         # Parse the changed / added set ONCE for the per-symbol fingerprints, the class declarations, AND the
-        # ADR-89 WD1 declaration signatures. They were separate `discovered_def_index_for_paths` passes over
-        # the same `scan` set — a duplicate re-parse of every changed file each recheck (recon §2 / the P6
-        # recheck-floor audit).
-        # `buffer:` is load-bearing for editor mode option B (#146), not an optimisation: this scan decides
-        # the closure, so reading the buffer's logical path from DISK would compare the snapshot's symbol
-        # fingerprints against bytes the user has already edited away — every dependent of the unsaved change
-        # would then be served from cache, which is the stale answer whole-project editor scope exists to
-        # avoid. `ScopeIndexer.scan_summary_for_paths` resolves each path through the binding.
+        # ADR-89 WD1 declaration signatures (one re-parse, not a pass per table).
+        # `buffer:` is load-bearing for editor mode option B (#146): this scan decides the closure, so it must
+        # read the editor's bytes, not the on-disk ones, or dependents of the unsaved change would be served stale.
         summary = gate_scan(scan)
         scan_index = summary && summary[:def_index]
         declaration_signatures = (summary && summary[:declaration_signatures]) || {}
@@ -471,14 +443,9 @@ module Rigor
         new_class_decls = class_declarations_from_index(scan_index)
         new_constant_decls = constant_declarations_from_index(scan_index)
         changed_pairs = Incremental.changed_symbol_pairs(changed, @symbol_fingerprints, new_fps)
-        # ADR-89 WD1 — a changed file whose DECLARATION signature (per-def parameter shape / visibility /
-        # ancestry / member layout / def line, bodies excluded) is byte-identical to the snapshot is
-        # declaration-stable: every cross-file fact its ancestry / file-level dependents consume is
-        # declaration-derived and therefore unchanged (a body edit is consumed only by SYMBOL dependents,
-        # governed below by `changed_pairs`), so those dependents are skipped. Only the declaration-UNSTABLE
-        # changed files contribute their ancestry / file-level dependents; the changed files themselves are
-        # always re-analysed (`changed.to_set`) to learn their own diagnostics. This generalises the B1
-        # comment-only gate (code-stable ⟹ declaration-stable) to same-line body edits.
+        # ADR-89 WD1 — a changed file whose DECLARATION signature matches the snapshot is declaration-stable:
+        # its ancestry / file-level dependents consume only declaration-derived facts, so they are skipped.
+        # Declaration-UNSTABLE files still contribute theirs; changed files themselves always re-analyse.
         unstable = declaration_unstable(changed, declaration_signatures)
         # ADR-89 WD2 — a declaration-stable changed def whose behavioural surface (return type at every
         # previously-observed call key + content-mutation effects) is unchanged is behaviourally stable: its
@@ -766,13 +733,10 @@ module Rigor
         # `Runner#run` nests its own `with_run` for the analysis descriptors; nesting is safe (each restores).
         with_session_run do
           restored = load_snapshot(snapshot, fingerprint)
-          # ADR-88 WD1 — the plugin fact-surface fingerprint gates snapshot reuse the same way the global
-          # fingerprint gates the load: a plugin sig/catalog edit outside `signature_paths:` (a Sorbet `.rbi`)
-          # changes the types unchanged call sites resolve, without moving any analyzed file, so the global
-          # fingerprint stays fresh and the recheck would serve stale diagnostics. The fingerprint is computed
-          # POST-HOC from the analysis runner (which already ran `#prepare` and validated its producers) so the
-          # warm path pays no second `#prepare`; the decision is applied after the recheck. Opaque plugins
-          # (types with no fingerprint surface) make the snapshot un-reusable.
+          # ADR-88 WD1 — the plugin fact-surface fingerprint gates snapshot reuse like the global fingerprint
+          # gates the load: a plugin sig/catalog edit outside `signature_paths:` moves resolved types without
+          # moving any analyzed file. Computed post-hoc from the analysis runner, so the warm path pays no
+          # second `#prepare`; opaque plugins make the snapshot un-reusable.
           if restored
             restore(restored)
             # ADR-103 WD13 / #382 — the effects sidecar joins the same reuse decision, for a structurally
@@ -949,28 +913,16 @@ module Rigor
       end
 
       # ADR-45 WD2 (#1507) — records this run's answer as the run-result slot a later `rigor check --incremental`
-      # serves without loading the engine ({IncrementalRunSlot}). The slot's dependency descriptor must validate
-      # what the answer was computed from, and after a narrowed recheck most of the answer was computed by earlier
-      # runs, so it is assembled from three sources:
-      #
-      # - the analysed files, at the digest this session holds for each: the bytes its cached or fresh rows were
-      #   computed from, never a re-digest taken after the fact;
-      # - what this run read and re-derives every run ({Runner#incremental_slot_rows}' `observed` and `derived`
-      #   rows);
-      # - the CHAIN: the rows the last full run recorded for inputs a recheck does not re-derive
-      #   ({Runner#baseline_dependency_rows}), and the plugin reads credited to each file's analysis. A full run
-      #   starts a chain; a recheck takes the previous slot's, replaces the reads of every file it re-analysed with
-      #   this run's, and drops the removed files'.
+      # serves without loading the engine ({IncrementalRunSlot}). After a narrowed recheck most of the answer was
+      # computed by earlier runs, so the slot joins this run's rows with the CHAIN from the last full run,
+      # replacing re-analysed files' reads and dropping removed files'.
       #
       # A recheck writes only when the previous slot exists and was written against the very snapshot file it
-      # restored: otherwise some run in between — a pool run, `--no-cache`, a write that failed — analysed files
-      # without recording their reads, and the chain cannot vouch for them. It then writes nothing, and the next
-      # full run starts a fresh chain. Declining to write is always safe; it only leaves the next null run on the
-      # full path.
+      # restored; otherwise the chain cannot vouch for files some in-between run analysed. Declining to write
+      # is always safe — it only leaves the next null run on the full path.
       #
       # Every row not recorded as a plugin read it must still describe the tree the run read
-      # ({IncrementalRunSlot::WriteGuard}): the analysed files' (whose session digest a full run takes after its
-      # analysis), the `derived` rows, and the chain's baseline, taken now or carried ({#guarded_rows}).
+      # ({IncrementalRunSlot::WriteGuard}).
       #
       # @param written_identity — the snapshot file as this run leaves it, recorded for the next writer's check.
       def write_run_slot(diagnostics, written_identity:)
@@ -2156,19 +2108,10 @@ module Rigor
 
       # Group the runner's PER-FILE diagnostics by path, keeping only analyzed project files.
       #
-      # The argument is `Runner#per_file_diagnostics` — what `PoolCoordinator#analyze_files` returned, already
-      # severity-resolved as the run's stream is (this cache serves reused files without re-stamping, so a
-      # raw row would resurrect an `:off` rule and lose every override) — never the run's full stream. Every
-      # run-level row is regenerated by every run and must not be served
-      # from this cache, and "run-level" is a property of where a row was PRODUCED, not of where it is
-      # positioned: the `.rigor.yml` rows the slice below drops are the common case, but the two
-      # `source-rbs-*` rows sit at the source file that carried the annotation, and both are produced once
-      # per run off the
-      # environment and its reporters. Slicing the full stream cached them, and once a narrowed run's
-      # environment carried the whole project's synthesized RBS (#793) each was regenerated for a file the
-      # recheck did not analyse and met its cached twin in the merge — two rows, `--verify-incremental` red,
-      # on the default configuration with the bundled rbs-inline plugin (#788 rounds 5 and 6; a rule-id
-      # denylist missed the second pair). Feeding only the per-file stream makes the split structural.
+      # The argument is `Runner#per_file_diagnostics` — already severity-resolved as the run's stream is, so
+      # reused files served without re-stamping never resurrect an `:off` rule. Run-level rows are produced
+      # once per run off the environment and must never be served from this cache; feeding only the per-file
+      # stream makes the split structural (#788, #793).
       def per_file(diagnostics)
         diagnostics.group_by(&:path).slice(*@analyzed)
       end
